@@ -6,26 +6,32 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
 
     private let onOpenLauncher: () -> Void
+    private let onOpenAISettings: () -> Void
     private let onSelectHotKey: (HotKeyOption) -> Void
     private let onReindex: () -> Void
     private let onQuit: () -> Void
     private let hotKeyStateProvider: () -> (option: HotKeyOption, isRegistered: Bool)
     private let appCountProvider: () -> Int
+    private let aiProviderNameProvider: () -> String
 
     init(
         onOpenLauncher: @escaping () -> Void,
+        onOpenAISettings: @escaping () -> Void,
         onSelectHotKey: @escaping (HotKeyOption) -> Void,
         onReindex: @escaping () -> Void,
         onQuit: @escaping () -> Void,
         hotKeyStateProvider: @escaping () -> (option: HotKeyOption, isRegistered: Bool),
-        appCountProvider: @escaping () -> Int
+        appCountProvider: @escaping () -> Int,
+        aiProviderNameProvider: @escaping () -> String
     ) {
         self.onOpenLauncher = onOpenLauncher
+        self.onOpenAISettings = onOpenAISettings
         self.onSelectHotKey = onSelectHotKey
         self.onReindex = onReindex
         self.onQuit = onQuit
         self.hotKeyStateProvider = hotKeyStateProvider
         self.appCountProvider = appCountProvider
+        self.aiProviderNameProvider = aiProviderNameProvider
 
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -65,6 +71,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+
+        // AI Settings
+        let aiSettingsItem = NSMenuItem(
+            title: "AI Settings (\(aiProviderNameProvider()))…",
+            action: #selector(handleOpenAISettings),
+            keyEquivalent: ","
+        )
+        aiSettingsItem.target = self
+        menu.addItem(aiSettingsItem)
 
         // Hotkey submenu
         let hotKeySubmenuItem = NSMenuItem(title: "Global Hotkey", action: nil, keyEquivalent: "")
@@ -117,6 +132,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleOpen() {
         onOpenLauncher()
+    }
+
+    @objc private func handleOpenAISettings() {
+        onOpenAISettings()
     }
 
     @objc private func handleHotKeyChoice(_ sender: NSMenuItem) {

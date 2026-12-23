@@ -1,0 +1,46 @@
+import Testing
+@testable import WhereIsPPCore
+
+@Suite("SlashCommandParser")
+struct SlashCommandTests {
+    @Test("Bare slash lists all commands")
+    func bareSlashListsAll() {
+        let actions = SlashCommandParser.parse("/")
+        #expect(actions?.count == SlashCommandDefinition.all.count)
+        #expect(actions?.map(\.definition.trigger) == ["/ai", "/chat", "/settings"])
+    }
+
+    @Test("Prefix filters commands cleanly")
+    func prefixFiltering() {
+        let aiOnly = SlashCommandParser.parse("/a")
+        #expect(aiOnly?.count == 1)
+        #expect(aiOnly?.first?.definition.kind == .ai)
+        #expect(aiOnly?.first?.isAutocompleteOnly == true)
+
+        let chatExact = SlashCommandParser.parse("/chat")
+        #expect(chatExact?.count == 1)
+        #expect(chatExact?.first?.definition.kind == .chat)
+        #expect(chatExact?.first?.isAutocompleteOnly == false)
+    }
+
+    @Test("Command with argument extracts prompt")
+    func commandWithArgument() {
+        let aiPrompt = SlashCommandParser.parse("/ai explain swift actors")
+        #expect(aiPrompt?.count == 1)
+        #expect(aiPrompt?.first?.definition.kind == .ai)
+        #expect(aiPrompt?.first?.argument == "explain swift actors")
+        #expect(aiPrompt?.first?.isAutocompleteOnly == false)
+
+        let chatPrompt = SlashCommandParser.parse("/chat hello there")
+        #expect(chatPrompt?.count == 1)
+        #expect(chatPrompt?.first?.definition.kind == .chat)
+        #expect(chatPrompt?.first?.argument == "hello there")
+    }
+
+    @Test("Non-slash query returns nil")
+    func nonSlashReturnsNil() {
+        #expect(SlashCommandParser.parse("Safari") == nil)
+        #expect(SlashCommandParser.parse("2 + 2") == nil)
+        #expect(SlashCommandParser.parse("") == nil)
+    }
+}
