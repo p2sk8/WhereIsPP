@@ -64,12 +64,15 @@ public struct DictionaryEntry: Identifiable, Hashable, Sendable {
 }
 
 public enum SearchResult: Identifiable, Hashable, Sendable {
+    case command(SlashCommandAction)
     case calculator(MathResult)
     case app(AppItem, score: Int)
     case dictionary(DictionaryEntry)
 
     public var id: String {
         switch self {
+        case .command(let action):
+            return action.id
         case .calculator(let result):
             return result.id
         case .app(let app, _):
