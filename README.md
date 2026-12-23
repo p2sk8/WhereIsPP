@@ -2,6 +2,8 @@
 
 A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + AppKit) as a minimal personal replacement for Raycast.
 
+![WhereIsPP macOS launcher in the P2SK8 Cobalt theme showing the inline calculator evaluating 15% of 240 to 36](docs/screenshots/p2sk8-cobalt.png)
+
 ## Features
 
 - **App Launcher** — Instant fuzzy search across `/Applications`, `/System/Applications`, `~/Applications`, and Finder, with frecency ranking and cached native icons.
