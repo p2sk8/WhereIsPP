@@ -10,12 +10,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let onOpenAISettings: () -> Void
     private let onOpenInMyLifeSettings: () -> Void
     private let onSelectTheme: (AppTheme) -> Void
+    private let onSelectResetTimeout: (SessionResetTimeout) -> Void
     private let onToggleMascot: () -> Void
     private let onSelectHotKey: (HotKeyOption) -> Void
     private let onReindex: () -> Void
     private let onQuit: () -> Void
     private let hotKeyStateProvider: () -> (option: HotKeyOption, isRegistered: Bool)
     private let themeProvider: () -> AppTheme
+    private let resetTimeoutProvider: () -> SessionResetTimeout
     private let mascotEnabledProvider: () -> Bool
     private let appCountProvider: () -> Int
     private let aiProviderNameProvider: () -> String
@@ -26,12 +28,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onOpenAISettings: @escaping () -> Void,
         onOpenInMyLifeSettings: @escaping () -> Void,
         onSelectTheme: @escaping (AppTheme) -> Void,
+        onSelectResetTimeout: @escaping (SessionResetTimeout) -> Void,
         onToggleMascot: @escaping () -> Void,
         onSelectHotKey: @escaping (HotKeyOption) -> Void,
         onReindex: @escaping () -> Void,
         onQuit: @escaping () -> Void,
         hotKeyStateProvider: @escaping () -> (option: HotKeyOption, isRegistered: Bool),
         themeProvider: @escaping () -> AppTheme,
+        resetTimeoutProvider: @escaping () -> SessionResetTimeout,
         mascotEnabledProvider: @escaping () -> Bool,
         appCountProvider: @escaping () -> Int,
         aiProviderNameProvider: @escaping () -> String,
@@ -41,12 +45,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         self.onOpenAISettings = onOpenAISettings
         self.onOpenInMyLifeSettings = onOpenInMyLifeSettings
         self.onSelectTheme = onSelectTheme
+        self.onSelectResetTimeout = onSelectResetTimeout
         self.onToggleMascot = onToggleMascot
         self.onSelectHotKey = onSelectHotKey
         self.onReindex = onReindex
         self.onQuit = onQuit
         self.hotKeyStateProvider = hotKeyStateProvider
         self.themeProvider = themeProvider
+        self.resetTimeoutProvider = resetTimeoutProvider
         self.mascotEnabledProvider = mascotEnabledProvider
         self.appCountProvider = appCountProvider
         self.aiProviderNameProvider = aiProviderNameProvider
@@ -138,6 +144,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         mascotItem.state = mascotEnabledProvider() ? .on : .off
         menu.addItem(mascotItem)
 
+        // Reset Search After submenu
+        let activeReset = resetTimeoutProvider()
+        let resetSubmenuItem = NSMenuItem(title: "Reset Search After (\(activeReset.displayName))", action: nil, keyEquivalent: "")
+        let resetSubmenu = NSMenu()
+        for option in SessionResetTimeout.allCases {
+            let item = NSMenuItem(
+                title: option.displayName,
+                action: #selector(handleResetTimeoutChoice(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = option.rawValue
+            item.state = (option == activeReset) ? .on : .off
+            resetSubmenu.addItem(item)
+        }
+        resetSubmenuItem.submenu = resetSubmenu
+        menu.addItem(resetSubmenuItem)
+
         // Hotkey submenu
         let hotKeySubmenuItem = NSMenuItem(title: "Global Hotkey", action: nil, keyEquivalent: "")
         let hotKeySubmenu = NSMenu()
@@ -209,6 +233,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleToggleMascot() {
         onToggleMascot()
+    }
+
+    @objc private func handleResetTimeoutChoice(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let option = SessionResetTimeout(rawValue: raw) else {
+            return
+        }
+        onSelectResetTimeout(option)
     }
 
     @objc private func handleHotKeyChoice(_ sender: NSMenuItem) {

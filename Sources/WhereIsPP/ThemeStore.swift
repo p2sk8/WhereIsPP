@@ -7,6 +7,7 @@ import WhereIsPPCore
 final class ThemeStore {
     private static let defaultsKey = "com.personal.whereispp.theme.v1"
     private static let mascotEnabledKey = "com.personal.whereispp.mascotEnabled.v1"
+    private static let resetTimeoutKey = "com.personal.whereispp.resetTimeout.v1"
 
     var selectedTheme: AppTheme {
         didSet {
@@ -20,6 +21,12 @@ final class ThemeStore {
         }
     }
 
+    var sessionResetTimeout: SessionResetTimeout {
+        didSet {
+            UserDefaults.standard.set(sessionResetTimeout.rawValue, forKey: Self.resetTimeoutKey)
+        }
+    }
+
     init() {
         let saved = UserDefaults.standard.string(forKey: Self.defaultsKey)
         self.selectedTheme = saved.flatMap(AppTheme.init(rawValue:)) ?? .p2sk8Cobalt
@@ -29,6 +36,9 @@ final class ThemeStore {
         } else {
             self.showMascot = UserDefaults.standard.bool(forKey: Self.mascotEnabledKey)
         }
+
+        let savedTimeout = UserDefaults.standard.string(forKey: Self.resetTimeoutKey)
+        self.sessionResetTimeout = savedTimeout.flatMap(SessionResetTimeout.init(rawValue:)) ?? .threeMinutes
     }
 
     var palette: ThemePalette {

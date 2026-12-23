@@ -41,7 +41,12 @@ struct LauncherTextField: NSViewRepresentable {
                 nsView.window?.makeFirstResponder(nsView)
                 if let editor = nsView.currentEditor() as? NSTextView {
                     editor.insertionPointColor = palette.inputCursorNSColor
-                    editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
+                    // Select restored query so user can see previous results or start typing immediately to replace
+                    if !nsView.stringValue.isEmpty {
+                        editor.selectedRange = NSRange(location: 0, length: nsView.stringValue.utf16.count)
+                    } else {
+                        editor.selectedRange = NSRange(location: 0, length: 0)
+                    }
                 }
             }
         }

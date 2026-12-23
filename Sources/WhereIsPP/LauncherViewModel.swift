@@ -68,6 +68,7 @@ final class LauncherViewModel {
     @ObservationIgnored private var vocabTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: DirectoryWatcher?
+    @ObservationIgnored private var lastHiddenAt: Date?
 
     init(
         aiSettings: AISettings = AISettings(),
@@ -114,28 +115,47 @@ final class LauncherViewModel {
         }
     }
 
-    func prepareForDisplay() {
-        aiTask?.cancel()
-        vocabTask?.cancel()
-        fileSearchTask?.cancel()
-        dictionaryTask?.cancel()
-        isStreamingAI = false
-        isInAIMode = false
-        isInVocabMode = false
-        vocabLoading = false
-        vocabError = nil
-        aiError = nil
-        expandedDictionary = nil
+    func prepareForDisplay(now: Date = Date()) {
         toastMessage = nil
         currentMascotPose = MascotPose.randomNext(excluding: currentMascotPose)
         isPanelVisible = true
         agentUsage = agentUsageReader.load()
         reindexShallowFiles()
-        query = ""
-        scheduleSearch()
+
+        let shouldReset = SessionResetPolicy.shouldReset(
+            lastHiddenAt: lastHiddenAt,
+            now: now,
+            timeout: themeStore.sessionResetTimeout
+        )
+
+        if shouldReset {
+            aiTask?.cancel()
+            vocabTask?.cancel()
+            fileSearchTask?.cancel()
+            dictionaryTask?.cancel()
+            isStreamingAI = false
+            isInAIMode = false
+            isInVocabMode = false
+            vocabLoading = false
+            vocabError = nil
+            aiError = nil
+            expandedDictionary = nil
+            query = ""
+            scheduleSearch()
+        } else {
+            // Preserve active search, dictionary detail, /vocab, /usage, or /ai view
+            if !isInAIMode && !isInVocabMode && expandedDictionary == nil {
+                scheduleSearch()
+            } else {
+                onPreferredHeightChange?(preferredHeight)
+            }
+        }
     }
 
-    func markHidden() {
+    func markHidden(now: Date = Date()) {
+        if isPanelVisible {
+            lastHiddenAt = now
+        }
         isPanelVisible = false
     }
 

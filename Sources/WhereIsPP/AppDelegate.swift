@@ -109,6 +109,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onSelectTheme: { [weak self] theme in
                 self?.themeStore.selectedTheme = theme
             },
+            onSelectResetTimeout: { [weak self] timeout in
+                self?.themeStore.sessionResetTimeout = timeout
+            },
             onToggleMascot: { [weak self] in
                 guard let self else { return }
                 self.themeStore.showMascot.toggle()
@@ -129,6 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             themeProvider: { [weak self] in
                 self?.themeStore.selectedTheme ?? .p2sk8Cobalt
+            },
+            resetTimeoutProvider: { [weak self] in
+                self?.themeStore.sessionResetTimeout ?? .threeMinutes
             },
             mascotEnabledProvider: { [weak self] in
                 self?.themeStore.showMascot ?? true

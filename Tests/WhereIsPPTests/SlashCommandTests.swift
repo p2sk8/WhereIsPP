@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import WhereIsPPCore
 
@@ -61,5 +62,24 @@ struct SlashCommandTests {
             let next = MascotPose.randomNext(excluding: pose)
             #expect(next != pose)
         }
+    }
+
+    @Test("SessionResetPolicy preserves recent session and resets after timeout")
+    func sessionResetPolicy() {
+        let hidden = Date(timeIntervalSinceReferenceDate: 1_000_000)
+
+        // First open (never hidden yet) resets
+        #expect(SessionResetPolicy.shouldReset(lastHiddenAt: nil, now: hidden, timeout: .threeMinutes))
+
+        // Within timeout -> keep recent search/activity
+        #expect(!SessionResetPolicy.shouldReset(lastHiddenAt: hidden, now: hidden.addingTimeInterval(30), timeout: .threeMinutes))
+        #expect(!SessionResetPolicy.shouldReset(lastHiddenAt: hidden, now: hidden.addingTimeInterval(179), timeout: .threeMinutes))
+
+        // At or past timeout -> reset to default page
+        #expect(SessionResetPolicy.shouldReset(lastHiddenAt: hidden, now: hidden.addingTimeInterval(180), timeout: .threeMinutes))
+        #expect(SessionResetPolicy.shouldReset(lastHiddenAt: hidden, now: hidden.addingTimeInterval(300), timeout: .threeMinutes))
+
+        // Immediately always resets
+        #expect(SessionResetPolicy.shouldReset(lastHiddenAt: hidden, now: hidden.addingTimeInterval(1), timeout: .immediately))
     }
 }
