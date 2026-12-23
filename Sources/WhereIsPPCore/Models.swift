@@ -1,0 +1,81 @@
+import Foundation
+
+public struct AppItem: Identifiable, Hashable, Sendable, Codable {
+    public let id: String
+    public let name: String
+    public let bundleIdentifier: String?
+    public let path: String
+
+    public init(name: String, bundleIdentifier: String? = nil, path: String) {
+        self.id = path
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.path = path
+    }
+
+    public var url: URL {
+        URL(fileURLWithPath: path)
+    }
+}
+
+public struct AppUsageRecord: Hashable, Sendable, Codable {
+    public var launchCount: Int
+    public var lastLaunched: Date
+
+    public init(launchCount: Int = 1, lastLaunched: Date = Date()) {
+        self.launchCount = launchCount
+        self.lastLaunched = lastLaunched
+    }
+}
+
+public struct MathResult: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let expression: String
+    public let formattedValue: String
+    public let rawValue: String
+
+    public init(expression: String, formattedValue: String, rawValue: String) {
+        self.id = "calc:\(expression)"
+        self.expression = expression
+        self.formattedValue = formattedValue
+        self.rawValue = rawValue
+    }
+}
+
+public struct DictionaryEntry: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let word: String
+    public let phonetic: String?
+    public let summary: String
+    public let fullDefinition: String
+
+    public init(
+        word: String,
+        phonetic: String? = nil,
+        summary: String,
+        fullDefinition: String
+    ) {
+        self.id = "dict:\(word.lowercased())"
+        self.word = word
+        self.phonetic = phonetic
+        self.summary = summary
+        self.fullDefinition = fullDefinition
+    }
+}
+
+public enum SearchResult: Identifiable, Hashable, Sendable {
+    case calculator(MathResult)
+    case app(AppItem, score: Int)
+    case dictionary(DictionaryEntry)
+
+    public var id: String {
+        switch self {
+        case .calculator(let result):
+            return result.id
+        case .app(let app, _):
+            return "app:\(app.id)"
+        case .dictionary(let entry):
+            return entry.id
+        }
+    }
+}

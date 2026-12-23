@@ -1,0 +1,185 @@
+import AppKit
+import Carbon
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let viewModel = LauncherViewModel()
+    private var panel: LauncherPanel!
+    private var hotKeyManager: GlobalHotKeyManager!
+    private var statusBarController: StatusBarController!
+    private var hostingController: NSHostingController<LauncherView>!
+    private var keyMonitor: Any?
+    private var focusTrigger: Int = 0
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        setupPanel()
+        setupCallbacks()
+        setupHotKey()
+        setupStatusBar()
+        installLocalKeyMonitor()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        hotKeyManager?.invalidate()
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
+    }
+
+    // MARK: - Setup
+
+    private func setupPanel() {
+        let initialRect = NSRect(x: 0, y: 0, width: LauncherPanel.panelWidth, height: 56)
+        panel = LauncherPanel(contentRect: initialRect)
+        panel.delegate = self
+
+        let rootView = LauncherView(viewModel: viewModel, focusTrigger: focusTrigger)
+        hostingController = NSHostingController(rootView: rootView)
+        hostingController.view.wantsLayer = true
+        hostingController.view.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentViewController = hostingController
+    }
+
+    private func setupCallbacks() {
+        viewModel.onRequestHide = { [weak self] in
+            self?.hidePanel()
+        }
+        viewModel.onPreferredHeightChange = { [weak self] height in
+            self?.panel.updateHeightAnchoredTop(height)
+        }
+    }
+
+    private func setupHotKey() {
+        hotKeyManager = GlobalHotKeyManager { [weak self] in
+            self?.togglePanel()
+        }
+    }
+
+    private func setupStatusBar() {
+        statusBarController = StatusBarController(
+            onOpenLauncher: { [weak self] in
+                self?.showPanel()
+            },
+            onSelectHotKey: { [weak self] option in
+                self?.hotKeyManager.select(option: option)
+            },
+            onReindex: { [weak self] in
+                IconCache.shared.clear()
+                self?.viewModel.reindexApps()
+            },
+            onQuit: {
+                NSApplication.shared.terminate(nil)
+            },
+            hotKeyStateProvider: { [weak self] in
+                guard let manager = self?.hotKeyManager else { return (.commandSpace, false) }
+                return (manager.currentOption, manager.isRegistered)
+            },
+            appCountProvider: { [weak self] in
+                self?.viewModel.indexedAppCount ?? 0
+            }
+        )
+    }
+
+    // MARK: - Panel Visibility
+
+    func togglePanel() {
+        if panel.isVisible {
+            hidePanel()
+        } else {
+            showPanel()
+        }
+    }
+
+    func showPanel() {
+        viewModel.prepareForDisplay()
+        focusTrigger += 1
+        hostingController.rootView = LauncherView(viewModel: viewModel, focusTrigger: focusTrigger)
+
+        panel.positionOnActiveScreen(height: viewModel.preferredHeight)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func hidePanel() {
+        panel.orderOut(nil)
+        NSApplication.shared.hide(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if panel.isVisible {
+            panel.orderOut(nil)
+        }
+    }
+
+    // MARK: - Keyboard Navigation
+
+    private func installLocalKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.panel.isVisible else { return event }
+            return self.handleKeyDown(event) ? nil : event
+        }
+    }
+
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let keyCode = Int(event.keyCode)
+
+        // Escape
+        if keyCode == kVK_Escape {
+            viewModel.handleEscape()
+            return true
+        }
+
+        // Up / Down arrows or Ctrl+P / Ctrl+N
+        if keyCode == kVK_DownArrow || (flags == .control && keyCode == kVK_ANSI_N) {
+            viewModel.moveSelection(delta: 1)
+            return true
+        }
+        if keyCode == kVK_UpArrow || (flags == .control && keyCode == kVK_ANSI_P) {
+            viewModel.moveSelection(delta: -1)
+            return true
+        }
+
+        // Return / Enter (with optional Cmd modifier)
+        if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
+            let isAlternate = flags.contains(.command)
+            viewModel.activateSelected(alternate: isAlternate)
+            return true
+        }
+
+        // Cmd+C when no text is selected in the search field -> copy selected result
+        if flags == .command && keyCode == kVK_ANSI_C {
+            if let textView = panel.firstResponder as? NSTextView, textView.selectedRange().length > 0 {
+                return false
+            }
+            if viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
+                viewModel.copySelected()
+                return true
+            }
+        }
+
+        // Cmd+1 through Cmd+9 quick activation
+        if flags == .command, let quickIndex = quickNumberIndex(for: keyCode) {
+            viewModel.activateQuickIndex(quickIndex)
+            return true
+        }
+
+        return false
+    }
+
+    private func quickNumberIndex(for keyCode: Int) -> Int? {
+        switch keyCode {
+        case kVK_ANSI_1: return 1
+        case kVK_ANSI_2: return 2
+        case kVK_ANSI_3: return 3
+        case kVK_ANSI_4: return 4
+        case kVK_ANSI_5: return 5
+        case kVK_ANSI_6: return 6
+        case kVK_ANSI_7: return 7
+        case kVK_ANSI_8: return 8
+        case kVK_ANSI_9: return 9
+        default: return nil
+        }
+    }
+}

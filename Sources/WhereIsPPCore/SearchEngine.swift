@@ -1,0 +1,118 @@
+import Foundation
+
+public struct SearchEngine: Sendable {
+    public let maxAppResults: Int
+    public let maxRecentApps: Int
+
+    public init(maxAppResults: Int = 8, maxRecentApps: Int = 5) {
+        self.maxAppResults = maxAppResults
+        self.maxRecentApps = maxRecentApps
+    }
+
+    /// Computes immediate synchronous results (calculator + matching apps).
+    public func instantResults(
+        query: String,
+        apps: [AppItem],
+        usage: [String: AppUsageRecord],
+        now: Date = Date()
+    ) -> [SearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmed.isEmpty {
+            return recentApps(apps: apps, usage: usage)
+        }
+
+        var results: [SearchResult] = []
+
+        if let math = MathEvaluator.evaluate(trimmed) {
+            results.append(.calculator(math))
+        }
+
+        let matchedApps = matchApps(query: trimmed, apps: apps, usage: usage, now: now)
+        results.append(contentsOf: matchedApps)
+
+        return results
+    }
+
+    /// Computes complete results including dictionary lookup.
+    /// Dictionary results appear below matching apps by default, or at the top when using `d ` / `define ` prefix.
+    public func search(
+        query: String,
+        apps: [AppItem],
+        usage: [String: AppUsageRecord],
+        dictionaryProvider: DictionaryProviding = SystemDictionaryProvider(),
+        now: Date = Date()
+    ) -> [SearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return recentApps(apps: apps, usage: usage)
+        }
+
+        let dictQuery = DictionaryLookup.parseQuery(trimmed)
+        let dictEntry: DictionaryEntry? = {
+            guard let dq = dictQuery else { return nil }
+            // Skip dictionary if query evaluates as math (unless explicitly prefixed with `d`/`define`)
+            if !dq.isExplicitPrefix && MathEvaluator.evaluate(trimmed) != nil {
+                return nil
+            }
+            return dictionaryProvider.lookup(dq.term)
+        }()
+
+        let instant = instantResults(query: trimmed, apps: apps, usage: usage, now: now)
+        return merge(instant: instant, dictionaryEntry: dictEntry, promoteDictionary: dictQuery?.isExplicitPrefix == true)
+    }
+
+    public func merge(
+        instant: [SearchResult],
+        dictionaryEntry: DictionaryEntry?,
+        promoteDictionary: Bool
+    ) -> [SearchResult] {
+        guard let dictionaryEntry else { return instant }
+
+        var merged = instant
+        if promoteDictionary {
+            merged.insert(.dictionary(dictionaryEntry), at: 0)
+        } else {
+            merged.append(.dictionary(dictionaryEntry))
+        }
+        return merged
+    }
+
+    private func recentApps(apps: [AppItem], usage: [String: AppUsageRecord]) -> [SearchResult] {
+        let usedApps = apps.compactMap { app -> (AppItem, Date)? in
+            guard let record = usage[app.path] else { return nil }
+            return (app, record.lastLaunched)
+        }
+        .sorted { $0.1 > $1.1 }
+        .prefix(maxRecentApps)
+        .map { SearchResult.app($0.0, score: 0) }
+
+        return Array(usedApps)
+    }
+
+    private func matchApps(
+        query: String,
+        apps: [AppItem],
+        usage: [String: AppUsageRecord],
+        now: Date
+    ) -> [SearchResult] {
+        var scored: [(AppItem, Int)] = []
+        scored.reserveCapacity(16)
+
+        for app in apps {
+            if let baseScore = FuzzyMatcher.match(query: query, target: app.name) {
+                let bonus = FuzzyMatcher.frecencyBonus(for: usage[app.path], now: now)
+                scored.append((app, baseScore + bonus))
+            }
+        }
+
+        scored.sort { lhs, rhs in
+            if lhs.1 != rhs.1 {
+                return lhs.1 > rhs.1
+            }
+            return lhs.0.name.localizedCaseInsensitiveCompare(rhs.0.name) == .orderedAscending
+        }
+
+        return scored.prefix(maxAppResults).map { SearchResult.app($0.0, score: $0.1) }
+    }
+}
