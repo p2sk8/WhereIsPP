@@ -9,11 +9,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let onOpenLauncher: () -> Void
     private let onOpenAISettings: () -> Void
     private let onSelectTheme: (AppTheme) -> Void
+    private let onToggleMascot: () -> Void
     private let onSelectHotKey: (HotKeyOption) -> Void
     private let onReindex: () -> Void
     private let onQuit: () -> Void
     private let hotKeyStateProvider: () -> (option: HotKeyOption, isRegistered: Bool)
     private let themeProvider: () -> AppTheme
+    private let mascotEnabledProvider: () -> Bool
     private let appCountProvider: () -> Int
     private let aiProviderNameProvider: () -> String
 
@@ -21,22 +23,26 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onOpenLauncher: @escaping () -> Void,
         onOpenAISettings: @escaping () -> Void,
         onSelectTheme: @escaping (AppTheme) -> Void,
+        onToggleMascot: @escaping () -> Void,
         onSelectHotKey: @escaping (HotKeyOption) -> Void,
         onReindex: @escaping () -> Void,
         onQuit: @escaping () -> Void,
         hotKeyStateProvider: @escaping () -> (option: HotKeyOption, isRegistered: Bool),
         themeProvider: @escaping () -> AppTheme,
+        mascotEnabledProvider: @escaping () -> Bool,
         appCountProvider: @escaping () -> Int,
         aiProviderNameProvider: @escaping () -> String
     ) {
         self.onOpenLauncher = onOpenLauncher
         self.onOpenAISettings = onOpenAISettings
         self.onSelectTheme = onSelectTheme
+        self.onToggleMascot = onToggleMascot
         self.onSelectHotKey = onSelectHotKey
         self.onReindex = onReindex
         self.onQuit = onQuit
         self.hotKeyStateProvider = hotKeyStateProvider
         self.themeProvider = themeProvider
+        self.mascotEnabledProvider = mascotEnabledProvider
         self.appCountProvider = appCountProvider
         self.aiProviderNameProvider = aiProviderNameProvider
 
@@ -106,6 +112,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         themeSubmenuItem.submenu = themeSubmenu
         menu.addItem(themeSubmenuItem)
 
+        // Mini Mascot toggle
+        let mascotItem = NSMenuItem(
+            title: "Show Mini Character",
+            action: #selector(handleToggleMascot),
+            keyEquivalent: ""
+        )
+        mascotItem.target = self
+        mascotItem.state = mascotEnabledProvider() ? .on : .off
+        menu.addItem(mascotItem)
+
         // Hotkey submenu
         let hotKeySubmenuItem = NSMenuItem(title: "Global Hotkey", action: nil, keyEquivalent: "")
         let hotKeySubmenu = NSMenu()
@@ -169,6 +185,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             return
         }
         onSelectTheme(theme)
+    }
+
+    @objc private func handleToggleMascot() {
+        onToggleMascot()
     }
 
     @objc private func handleHotKeyChoice(_ sender: NSMenuItem) {

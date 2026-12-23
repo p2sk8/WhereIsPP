@@ -28,6 +28,10 @@ final class LauncherViewModel {
     var isStreamingAI: Bool = false
     var aiError: String?
 
+    // Mascot state
+    var currentMascotPose: MascotPose = MascotPose.randomNext(excluding: nil)
+    var isPanelVisible: Bool = false
+
     let aiSettings: AISettings
     let themeStore: ThemeStore
 
@@ -80,8 +84,14 @@ final class LauncherViewModel {
         aiError = nil
         expandedDictionary = nil
         toastMessage = nil
+        currentMascotPose = MascotPose.randomNext(excluding: currentMascotPose)
+        isPanelVisible = true
         query = ""
         scheduleSearch()
+    }
+
+    func markHidden() {
+        isPanelVisible = false
     }
 
     var selectedResult: SearchResult? {
@@ -97,7 +107,7 @@ final class LauncherViewModel {
         aiSettings.selectedProvider.displayName
     }
 
-    var preferredHeight: CGFloat {
+    var preferredCardHeight: CGFloat {
         let searchBarHeight: CGFloat = 56
         if isInAIMode {
             return searchBarHeight + 370 + 34
@@ -106,7 +116,8 @@ final class LauncherViewModel {
             return searchBarHeight + 340 + 34
         }
         guard !results.isEmpty else {
-            return searchBarHeight
+            // Leave comfortable room for Side Clinger pose even on empty query
+            return themeStore.showMascot && currentMascotPose == .sideClinger ? 104 : searchBarHeight
         }
 
         var contentHeight: CGFloat = 12
@@ -154,6 +165,10 @@ final class LauncherViewModel {
 
         let footerHeight: CGFloat = 34
         return min(500, searchBarHeight + contentHeight + footerHeight)
+    }
+
+    var preferredHeight: CGFloat {
+        LauncherPanel.topMascotInset + preferredCardHeight + LauncherPanel.bottomShadowInset
     }
 
     // MARK: - Search

@@ -75,17 +75,15 @@ struct ThemePalette {
             )
 
         case .p2sk8Cobalt:
-            // Matched to P2SK8 cobalt-blueprint wallpaper with hot magenta & skateboard coral accents
+            // Matched to P2SK8 cobalt-blueprint wallpaper with crisp Sticker White accents
             let deepCobalt = Color(hex: 0x091145)
             let footerCobalt = Color(hex: 0x060B2E)
             let gridBlue = Color(hex: 0x3D63FF)
             let stickerWhite = Color(hex: 0xF5F7FF)
             let periwinkle = Color(hex: 0x9BB2FF)
             let blueprintMuted = Color(hex: 0x5B73BA)
-            let hotMagenta = Color(hex: 0xF03E72)
-            let skateCoral = Color(hex: 0xFF7452)
-            let skyGlow = Color(hex: 0x6AA8FF)
-            let errRed = Color(hex: 0xFF6B8B)
+            let softIce = Color(hex: 0xDCE6FF)
+            let errAmber = Color(hex: 0xFFB86C)
 
             return ThemePalette(
                 theme: .p2sk8Cobalt,
@@ -95,26 +93,26 @@ struct ThemePalette {
                 fontDesign: .rounded,
                 usesMonospaceInput: false,
                 showsBlueprintGrid: true,
-                backgroundOverlay: deepCobalt.opacity(0.86),
-                borderColor: gridBlue.opacity(0.55),
-                dividerColor: gridBlue.opacity(0.24),
-                footerBackground: footerCobalt.opacity(0.82),
+                backgroundOverlay: deepCobalt.opacity(0.88),
+                borderColor: periwinkle.opacity(0.48),
+                dividerColor: gridBlue.opacity(0.26),
+                footerBackground: footerCobalt.opacity(0.84),
                 primaryText: stickerWhite,
                 secondaryText: periwinkle,
                 tertiaryText: blueprintMuted,
-                accent: hotMagenta,
-                calculatorAccent: skateCoral,
-                aiAccent: skyGlow,
-                errorColor: errRed,
-                selectionFill: hotMagenta.opacity(0.22),
-                selectionBorder: hotMagenta.opacity(0.55),
-                pillBackground: gridBlue.opacity(0.20),
+                accent: stickerWhite,
+                calculatorAccent: Color.white,
+                aiAccent: softIce,
+                errorColor: errAmber,
+                selectionFill: stickerWhite.opacity(0.15),
+                selectionBorder: stickerWhite.opacity(0.45),
+                pillBackground: gridBlue.opacity(0.22),
                 userBubbleFill: gridBlue.opacity(0.18),
-                assistantBubbleFill: hotMagenta.opacity(0.14),
+                assistantBubbleFill: stickerWhite.opacity(0.11),
                 inputTextNSColor: NSColor(hex: 0xF5F7FF),
-                inputPlaceholderNSColor: NSColor(hex: 0x6982CC),
-                inputCursorNSColor: NSColor(hex: 0xF03E72),
-                swatches: [deepCobalt, hotMagenta, skateCoral, stickerWhite]
+                inputPlaceholderNSColor: NSColor(hex: 0x6E87D4),
+                inputCursorNSColor: NSColor(hex: 0xF5F7FF),
+                swatches: [deepCobalt, stickerWhite, periwinkle, gridBlue]
             )
 
         case .catppuccinMocha:

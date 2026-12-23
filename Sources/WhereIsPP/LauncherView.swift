@@ -101,6 +101,73 @@ struct LauncherView: View {
     }
 
     var body: some View {
+        ZStack(alignment: .top) {
+            // Launcher card centered horizontally with top & side headroom for the animated mini character
+            launcherCard
+                .padding(.top, LauncherPanel.topMascotInset)
+                .padding(.horizontal, LauncherPanel.sideInset)
+                .padding(.bottom, LauncherPanel.bottomShadowInset)
+
+            if viewModel.themeStore.showMascot {
+                mascotOverlay
+            }
+        }
+        .frame(width: LauncherPanel.panelWidth, alignment: .top)
+        .background(Color.clear)
+        .preferredColorScheme(palette.colorScheme)
+    }
+
+    @ViewBuilder
+    private var mascotOverlay: some View {
+        let effectivePose: MascotPose = viewModel.isStreamingAI ? .keyboardGremlin : viewModel.currentMascotPose
+        switch effectivePose {
+        case .skateboardCruiser:
+            MascotView(
+                pose: .skateboardCruiser,
+                isStreamingAI: viewModel.isStreamingAI,
+                isVisible: viewModel.isPanelVisible
+            )
+            .frame(width: 132, height: 86)
+            .frame(maxWidth: .infinity, alignment: .topTrailing)
+            .padding(.top, 2)
+            .padding(.trailing, LauncherPanel.sideInset + 22)
+
+        case .keyboardGremlin:
+            MascotView(
+                pose: .keyboardGremlin,
+                isStreamingAI: viewModel.isStreamingAI,
+                isVisible: viewModel.isPanelVisible
+            )
+            .frame(width: 132, height: 80)
+            .frame(maxWidth: .infinity, alignment: .topTrailing)
+            .padding(.top, 6)
+            .padding(.trailing, LauncherPanel.sideInset + 20)
+
+        case .peekingEdge:
+            MascotView(
+                pose: .peekingEdge,
+                isStreamingAI: viewModel.isStreamingAI,
+                isVisible: viewModel.isPanelVisible
+            )
+            .frame(width: 122, height: 82)
+            .frame(maxWidth: .infinity, alignment: .topTrailing)
+            .padding(.top, 6)
+            .padding(.trailing, LauncherPanel.sideInset + 22)
+
+        case .sideClinger:
+            MascotView(
+                pose: .sideClinger,
+                isStreamingAI: viewModel.isStreamingAI,
+                isVisible: viewModel.isPanelVisible
+            )
+            .frame(width: 60, height: 96)
+            .frame(maxWidth: .infinity, alignment: .topTrailing)
+            .padding(.top, LauncherPanel.topMascotInset + 6)
+            .padding(.trailing, 8)
+        }
+    }
+
+    private var launcherCard: some View {
         VStack(spacing: 0) {
             searchBar
 
@@ -121,7 +188,7 @@ struct LauncherView: View {
                 footerBar
             }
         }
-        .frame(width: LauncherPanel.panelWidth)
+        .frame(width: LauncherPanel.cardWidth)
         .background(
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
@@ -136,7 +203,7 @@ struct LauncherView: View {
             RoundedRectangle(cornerRadius: palette.cornerRadius, style: .continuous)
                 .strokeBorder(palette.borderColor, lineWidth: 1)
         )
-        .preferredColorScheme(palette.colorScheme)
+        .shadow(color: Color.black.opacity(0.42), radius: 16, x: 0, y: 10)
     }
 
     private var themeDivider: some View {

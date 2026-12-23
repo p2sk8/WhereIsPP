@@ -98,6 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onSelectTheme: { [weak self] theme in
                 self?.themeStore.selectedTheme = theme
             },
+            onToggleMascot: { [weak self] in
+                guard let self else { return }
+                self.themeStore.showMascot.toggle()
+            },
             onSelectHotKey: { [weak self] option in
                 self?.hotKeyManager.select(option: option)
             },
@@ -113,7 +117,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return (manager.currentOption, manager.isRegistered)
             },
             themeProvider: { [weak self] in
-                self?.themeStore.selectedTheme ?? .nativeGlass
+                self?.themeStore.selectedTheme ?? .p2sk8Cobalt
+            },
+            mascotEnabledProvider: { [weak self] in
+                self?.themeStore.showMascot ?? true
             },
             appCountProvider: { [weak self] in
                 self?.viewModel.indexedAppCount ?? 0
@@ -145,12 +152,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func hidePanel() {
+        viewModel.markHidden()
         panel.orderOut(nil)
         NSApplication.shared.hide(nil)
     }
 
     func windowDidResignKey(_ notification: Notification) {
         if panel.isVisible {
+            viewModel.markHidden()
             panel.orderOut(nil)
         }
     }

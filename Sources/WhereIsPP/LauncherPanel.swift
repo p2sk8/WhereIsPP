@@ -2,7 +2,11 @@ import AppKit
 
 @MainActor
 final class LauncherPanel: NSPanel {
-    static let panelWidth: CGFloat = 640
+    static let cardWidth: CGFloat = 640
+    static let sideInset: CGFloat = 56
+    static let topMascotInset: CGFloat = 76
+    static let bottomShadowInset: CGFloat = 24
+    static let panelWidth: CGFloat = cardWidth + sideInset * 2
 
     init(contentRect: NSRect) {
         super.init(
@@ -17,7 +21,8 @@ final class LauncherPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // SwiftUI renders the drop shadow on the card & mascot so 30fps animations never jitter
+        hasShadow = false
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
         animationBehavior = .utilityWindow
@@ -36,14 +41,16 @@ final class LauncherPanel: NSPanel {
 
         let visible = screen.visibleFrame
         let x = visible.midX - (Self.panelWidth / 2.0)
-        let topY = visible.maxY - (visible.height * 0.20)
-        let y = max(visible.minY + 24, topY - height)
+        // Anchor the search card ~20% down from top, leaving transparent top headroom for the mascot
+        let cardTopY = visible.maxY - (visible.height * 0.20)
+        let panelTopY = min(visible.maxY - 6, cardTopY + Self.topMascotInset)
+        let y = max(visible.minY + 12, panelTopY - height)
 
         setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: Self.panelWidth, height: height.rounded()), display: true)
     }
 
     func updateHeightAnchoredTop(_ targetHeight: CGFloat) {
-        let clamped = max(60, min(targetHeight, 520)).rounded()
+        let clamped = max(140, min(targetHeight, 620)).rounded()
         guard abs(frame.height - clamped) > 0.5 else { return }
 
         let topY = frame.maxY

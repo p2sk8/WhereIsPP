@@ -20,7 +20,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable, Sendable {
     public var subtitle: String {
         switch self {
         case .nativeGlass: return "Translucent macOS glass (follows Light & Dark)"
-        case .p2sk8Cobalt: return "Cobalt blueprint glass with magenta & coral accents"
+        case .p2sk8Cobalt: return "Cobalt blueprint glass with sticker-white accents"
         case .catppuccinMocha: return "Warm dark slate with lavender & peach accents"
         case .retroTerminal: return "Obsidian CRT with phosphor green monospace"
         }

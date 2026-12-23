@@ -54,4 +54,12 @@ struct SlashCommandTests {
         #expect(AppTheme.matching("green") == [.retroTerminal])
         #expect(AppTheme.matching("glass") == [.nativeGlass])
     }
+
+    @Test("MascotPose randomNext avoids repeating the previous pose")
+    func mascotPoseAvoidsImmediateRepeat() {
+        for pose in MascotPose.allCases {
+            let next = MascotPose.randomNext(excluding: pose)
+            #expect(next != pose)
+        }
+    }
 }
