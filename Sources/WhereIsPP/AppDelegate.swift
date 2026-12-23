@@ -4,9 +4,7 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let aiSettings = AISettings()
-    private lazy var viewModel = LauncherViewModel(aiSettings: aiSettings)
-    private lazy var aiSettingsWindowController = AISettingsWindowController(settings: aiSettings)
+    private let viewModel = LauncherViewModel()
     private var panel: LauncherPanel!
     private var hotKeyManager: GlobalHotKeyManager!
     private var statusBarController: StatusBarController!
@@ -50,9 +48,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         viewModel.onPreferredHeightChange = { [weak self] height in
             self?.panel.updateHeightAnchoredTop(height)
         }
-        viewModel.onOpenSettings = { [weak self] in
-            self?.aiSettingsWindowController.show()
-        }
     }
 
     private func setupHotKey() {
@@ -65,9 +60,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusBarController = StatusBarController(
             onOpenLauncher: { [weak self] in
                 self?.showPanel()
-            },
-            onOpenAISettings: { [weak self] in
-                self?.aiSettingsWindowController.show()
             },
             onSelectHotKey: { [weak self] option in
                 self?.hotKeyManager.select(option: option)
@@ -85,9 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             appCountProvider: { [weak self] in
                 self?.viewModel.indexedAppCount ?? 0
-            },
-            aiProviderNameProvider: { [weak self] in
-                self?.aiSettings.selectedProvider.displayName ?? "Gemini"
             }
         )
     }
@@ -142,27 +131,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
 
-        // Tab autocomplete for slash commands
-        if keyCode == kVK_Tab && flags.isEmpty {
-            return viewModel.handleTab()
-        }
-
-        // Cmd+K to clear AI chat history
-        if flags == .command && keyCode == kVK_ANSI_K && viewModel.isInAIMode {
-            viewModel.clearAIChat()
+        // Up / Down arrows or Ctrl+P / Ctrl+N
+        if keyCode == kVK_DownArrow || (flags == .control && keyCode == kVK_ANSI_N) {
+            viewModel.moveSelection(delta: 1)
             return true
         }
-
-        // Up / Down arrows or Ctrl+P / Ctrl+N
-        if !viewModel.isInAIMode {
-            if keyCode == kVK_DownArrow || (flags == .control && keyCode == kVK_ANSI_N) {
-                viewModel.moveSelection(delta: 1)
-                return true
-            }
-            if keyCode == kVK_UpArrow || (flags == .control && keyCode == kVK_ANSI_P) {
-                viewModel.moveSelection(delta: -1)
-                return true
-            }
+        if keyCode == kVK_UpArrow || (flags == .control && keyCode == kVK_ANSI_P) {
+            viewModel.moveSelection(delta: -1)
+            return true
         }
 
         // Return / Enter (with optional Cmd modifier)
@@ -177,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let textView = panel.firstResponder as? NSTextView, textView.selectedRange().length > 0 {
                 return false
             }
-            if viewModel.isInAIMode || viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
+            if viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
                 viewModel.copySelected()
                 return true
             }

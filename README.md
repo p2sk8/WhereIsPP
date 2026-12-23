@@ -7,7 +7,6 @@ A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + A
 - **App Launcher** — Instant fuzzy search across `/Applications`, `/System/Applications`, `~/Applications`, and Finder, with frecency ranking and cached native icons.
 - **Inline Calculator** — Safe, live math evaluation (`+ - * / % ^`, parentheses, percentages like `15% of 240`, `200 + 10%`, constants, and math functions). Press `⏎` to copy.
 - **Offline Dictionary** — Built-in macOS `DictionaryServices` definitions shown automatically below matching apps (or prioritized with `d <word>` / `define <word>`). Press `⏎` to expand inline or `⌘⏎` to open in Dictionary.app.
-- **Slash Commands & Cloud AI** — Prefix commands with `/`: `/ai <prompt>` for quick inline streamed answers, `/chat` for interactive multi-turn AI chat, and `/settings` to configure **Gemini**, **OpenAI**, or **Claude** (API keys stored securely in macOS Keychain).
 - **Native macOS UX** — Translucent glass floating panel adapting to Light & Dark mode, global `⌘Space` hotkey (no Accessibility permission required), menu bar icon, and `SMAppService` Launch at Login.
 
 ## Requirements
@@ -30,19 +29,14 @@ swift test
 
 > **Tip:** To use `⌘Space`, disable Spotlight's shortcut in **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**, or switch to `⌥Space` / `⌃Space` from the menu bar icon.
 
-## Slash Commands & Shortcuts
+## Shortcuts
 
-| Input / Shortcut | Action |
+| Shortcut | Action |
 | --- | --- |
-| `/` | List available slash commands (`Tab` to autocomplete) |
-| `/ai <prompt>` | Ask AI a quick question (streams inline) |
-| `/chat [prompt]` | Open interactive multi-turn AI chat |
-| `/settings` | Open AI provider & Keychain API key settings |
 | `⌘Space` | Toggle launcher |
 | `↑` / `↓` or `⌃P` / `⌃N` | Move selection |
-| `⏎` | Launch app / copy math result / expand dictionary / send AI prompt |
+| `⏎` | Launch app / copy math result / expand dictionary |
 | `⌘⏎` | Reveal app in Finder / open in Dictionary.app |
-| `⌘C` | Copy result, AI reply, definition, or app path |
-| `⌘K` | Clear AI chat history (in AI mode) |
+| `⌘C` | Copy result, definition, or app path |
 | `⌘1`–`⌘9` | Quick-trigger visible result |
-| `Esc` | Stop streaming / exit AI or dictionary view / close |
+| `Esc` | Collapse expanded definition or close |

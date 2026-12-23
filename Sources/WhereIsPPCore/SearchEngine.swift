@@ -9,7 +9,7 @@ public struct SearchEngine: Sendable {
         self.maxRecentApps = maxRecentApps
     }
 
-    /// Computes immediate synchronous results (slash commands, calculator, and matching apps).
+    /// Computes immediate synchronous results (calculator + matching apps).
     public func instantResults(
         query: String,
         apps: [AppItem],
@@ -20,10 +20,6 @@ public struct SearchEngine: Sendable {
 
         if trimmed.isEmpty {
             return recentApps(apps: apps, usage: usage)
-        }
-
-        if let commandActions = SlashCommandParser.parse(query) {
-            return commandActions.map { .command($0) }
         }
 
         var results: [SearchResult] = []
@@ -50,10 +46,6 @@ public struct SearchEngine: Sendable {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return recentApps(apps: apps, usage: usage)
-        }
-
-        if let commandActions = SlashCommandParser.parse(query) {
-            return commandActions.map { .command($0) }
         }
 
         let dictQuery = DictionaryLookup.parseQuery(trimmed)

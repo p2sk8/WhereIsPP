@@ -8,7 +8,7 @@ import WhereIsPPCore
 final class LauncherViewModel {
     var query: String = "" {
         didSet {
-            if oldValue != query && !isInAIMode {
+            if oldValue != query {
                 expandedDictionary = nil
                 scheduleSearch()
             }
@@ -22,33 +22,21 @@ final class LauncherViewModel {
     var isIndexing: Bool = false
     var indexedAppCount: Int = 0
 
-    // AI / Chat state
-    var isInAIMode: Bool = false
-    var aiMessages: [AIMessage] = []
-    var isStreamingAI: Bool = false
-    var aiError: String?
-
-    let aiSettings: AISettings
-
     @ObservationIgnored var onRequestHide: (() -> Void)?
     @ObservationIgnored var onPreferredHeightChange: ((CGFloat) -> Void)?
-    @ObservationIgnored var onOpenSettings: (() -> Void)?
 
     @ObservationIgnored private let indexer = AppIndexer()
     @ObservationIgnored private let usageStore = UsageStore()
     @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxRecentApps: 5)
     @ObservationIgnored private let dictionaryProvider = SystemDictionaryProvider()
-    @ObservationIgnored private let aiClient = AIClient()
 
     @ObservationIgnored private var apps: [AppItem] = []
     @ObservationIgnored private var usage: [String: AppUsageRecord] = [:]
     @ObservationIgnored private var dictionaryTask: Task<Void, Never>?
-    @ObservationIgnored private var aiTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: DirectoryWatcher?
 
-    init(aiSettings: AISettings = AISettings()) {
-        self.aiSettings = aiSettings
+    init() {
         usage = usageStore.loadAll()
         reindexApps()
         startWatchingAppDirectories()
@@ -64,18 +52,12 @@ final class LauncherViewModel {
                 self.apps = scanned
                 self.indexedAppCount = scanned.count
                 self.isIndexing = false
-                if !self.isInAIMode {
-                    self.scheduleSearch()
-                }
+                self.scheduleSearch()
             }
         }
     }
 
     func prepareForDisplay() {
-        aiTask?.cancel()
-        isStreamingAI = false
-        isInAIMode = false
-        aiError = nil
         expandedDictionary = nil
         toastMessage = nil
         query = ""
@@ -91,15 +73,8 @@ final class LauncherViewModel {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !results.isEmpty
     }
 
-    var activeAIProviderName: String {
-        aiSettings.selectedProvider.displayName
-    }
-
     var preferredHeight: CGFloat {
         let searchBarHeight: CGFloat = 56
-        if isInAIMode {
-            return searchBarHeight + 370 + 34
-        }
         if expandedDictionary != nil {
             return searchBarHeight + 340 + 34
         }
@@ -107,33 +82,26 @@ final class LauncherViewModel {
             return searchBarHeight
         }
 
-        var contentHeight: CGFloat = 12
-        var hasCommands = false
+        var contentHeight: CGFloat = 12 // top + bottom list padding
         var hasCalc = false
         var hasApps = false
         var hasDict = false
 
         for item in results {
             switch item {
-            case .command:
-                if !hasCommands {
-                    hasCommands = true
-                    contentHeight += 24
-                }
-                contentHeight += 48
             case .calculator:
                 hasCalc = true
                 contentHeight += 64
             case .app:
                 if !hasApps {
                     hasApps = true
-                    contentHeight += 24
+                    contentHeight += 24 // section header
                 }
                 contentHeight += 42
             case .dictionary:
                 if !hasDict {
                     hasDict = true
-                    contentHeight += 26
+                    contentHeight += 26 // section header
                 }
                 contentHeight += 76
             }
@@ -159,15 +127,16 @@ final class LauncherViewModel {
         onPreferredHeightChange?(preferredHeight)
 
         let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.hasPrefix("/") else { return }
         guard let dictQuery = DictionaryLookup.parseQuery(trimmed) else { return }
 
+        // Avoid dictionary lookups for valid math expressions unless explicitly prefixed
         if !dictQuery.isExplicitPrefix && MathEvaluator.evaluate(trimmed) != nil {
             return
         }
 
         let provider = dictionaryProvider
         dictionaryTask = Task.detached(priority: .userInitiated) { [weak self] in
+            // Subtle debounce so fast typing stays effortless
             try? await Task.sleep(nanoseconds: 45_000_000)
             guard !Task.isCancelled else { return }
 
@@ -175,7 +144,7 @@ final class LauncherViewModel {
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
-                guard let self, !self.isInAIMode, self.query == currentQuery else { return }
+                guard let self, self.query == currentQuery else { return }
                 let updated = self.searchEngine.merge(
                     instant: instant,
                     dictionaryEntry: entry,
@@ -191,7 +160,9 @@ final class LauncherViewModel {
     private func clampSelection() {
         if results.isEmpty {
             selectedIndex = 0
-        } else if selectedIndex >= results.count || selectedIndex < 0 {
+        } else if selectedIndex >= results.count {
+            selectedIndex = 0
+        } else if selectedIndex < 0 {
             selectedIndex = 0
         }
     }
@@ -199,32 +170,12 @@ final class LauncherViewModel {
     // MARK: - Navigation & Actions
 
     func moveSelection(delta: Int) {
-        guard !isInAIMode, expandedDictionary == nil, !results.isEmpty else { return }
+        guard expandedDictionary == nil, !results.isEmpty else { return }
         let count = results.count
         selectedIndex = (selectedIndex + delta % count + count) % count
     }
 
-    func handleTab() -> Bool {
-        guard !isInAIMode, case .command(let action) = selectedResult else { return false }
-        if action.isAutocompleteOnly || action.definition.expectsArgument {
-            query = action.definition.trigger + " "
-            return true
-        }
-        return false
-    }
-
     func activateSelected(alternate: Bool = false) {
-        if isInAIMode {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                query = ""
-                sendAIMessage(trimmed)
-            } else if let lastAssistant = aiMessages.last(where: { $0.role == .assistant && !$0.content.isEmpty }) {
-                copyToClipboard(lastAssistant.content, label: "Copied reply")
-            }
-            return
-        }
-
         if let expanded = expandedDictionary {
             if alternate {
                 openInDictionaryApp(expanded.word)
@@ -239,7 +190,7 @@ final class LauncherViewModel {
     }
 
     func activateQuickIndex(_ oneBasedIndex: Int) {
-        guard !isInAIMode, expandedDictionary == nil else { return }
+        guard expandedDictionary == nil else { return }
         let idx = oneBasedIndex - 1
         guard results.indices.contains(idx) else { return }
         selectedIndex = idx
@@ -248,9 +199,6 @@ final class LauncherViewModel {
 
     func activate(_ item: SearchResult, alternate: Bool = false) {
         switch item {
-        case .command(let action):
-            handleCommand(action)
-
         case .calculator(let math):
             let text = alternate ? math.formattedValue : math.rawValue
             copyToClipboard(text, label: "Copied \(text)", dismissAfter: true)
@@ -277,145 +225,7 @@ final class LauncherViewModel {
         }
     }
 
-    private func handleCommand(_ action: SlashCommandAction) {
-        switch action.definition.kind {
-        case .ai:
-            if action.argument.isEmpty {
-                query = "/ai "
-                return
-            }
-            enterAIMode(resetHistory: true, initialPrompt: action.argument)
-
-        case .chat:
-            if action.isAutocompleteOnly && query.trimmingCharacters(in: .whitespacesAndNewlines) != "/chat" {
-                query = "/chat "
-                return
-            }
-            enterAIMode(
-                resetHistory: false,
-                initialPrompt: action.argument.isEmpty ? nil : action.argument
-            )
-
-        case .settings:
-            onRequestHide?()
-            onOpenSettings?()
-        }
-    }
-
-    // MARK: - AI Mode
-
-    func enterAIMode(resetHistory: Bool, initialPrompt: String?) {
-        dictionaryTask?.cancel()
-        aiTask?.cancel()
-        isStreamingAI = false
-        aiError = nil
-
-        if resetHistory {
-            aiMessages = []
-        }
-
-        isInAIMode = true
-        query = ""
-        onPreferredHeightChange?(preferredHeight)
-
-        if let prompt = initialPrompt, !prompt.isEmpty {
-            sendAIMessage(prompt)
-        } else if !aiSettings.hasAPIKey(for: aiSettings.selectedProvider) {
-            aiError = AIClientError.missingAPIKey(aiSettings.selectedProvider).localizedDescription
-        }
-    }
-
-    func sendAIMessage(_ prompt: String) {
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        aiTask?.cancel()
-        aiError = nil
-
-        let provider = aiSettings.selectedProvider
-        let model = aiSettings.model(for: provider)
-        guard let apiKey = aiSettings.apiKey(for: provider), !apiKey.isEmpty else {
-            aiError = AIClientError.missingAPIKey(provider).localizedDescription
-            return
-        }
-
-        aiMessages.append(AIMessage(role: .user, content: trimmed))
-        let historyToSend = aiMessages
-        let assistantId = UUID()
-        aiMessages.append(AIMessage(id: assistantId, role: .assistant, content: ""))
-        isStreamingAI = true
-
-        let client = aiClient
-        aiTask = Task { [weak self] in
-            do {
-                let stream = client.streamResponse(
-                    provider: provider,
-                    model: model,
-                    apiKey: apiKey,
-                    messages: historyToSend
-                )
-                for try await chunk in stream {
-                    guard !Task.isCancelled, let self else { break }
-                    if let idx = self.aiMessages.firstIndex(where: { $0.id == assistantId }) {
-                        self.aiMessages[idx].content += chunk
-                    }
-                }
-                await MainActor.run { [weak self] in
-                    self?.isStreamingAI = false
-                }
-            } catch {
-                if Task.isCancelled { return }
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    self.isStreamingAI = false
-                    if let idx = self.aiMessages.firstIndex(where: { $0.id == assistantId }),
-                       self.aiMessages[idx].content.isEmpty {
-                        self.aiMessages.remove(at: idx)
-                    }
-                    self.aiError = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    func stopStreamingAI() {
-        aiTask?.cancel()
-        isStreamingAI = false
-    }
-
-    func clearAIChat() {
-        aiTask?.cancel()
-        isStreamingAI = false
-        aiMessages = []
-        aiError = nil
-        toastMessage = "Cleared chat"
-        scheduleToastClear()
-    }
-
-    func exitAIMode() {
-        aiTask?.cancel()
-        isStreamingAI = false
-        isInAIMode = false
-        aiError = nil
-        query = ""
-        scheduleSearch()
-    }
-
-    func openAISettingsFromPanel() {
-        onRequestHide?()
-        onOpenSettings?()
-    }
-
-    // MARK: - Copy & Escape
-
     func copySelected() {
-        if isInAIMode {
-            if let lastAssistant = aiMessages.last(where: { $0.role == .assistant && !$0.content.isEmpty }) {
-                copyToClipboard(lastAssistant.content, label: "Copied reply")
-            }
-            return
-        }
-
         if let expanded = expandedDictionary {
             copyToClipboard("\(expanded.word): \(expanded.fullDefinition)", label: "Copied definition")
             return
@@ -423,8 +233,6 @@ final class LauncherViewModel {
 
         guard let item = selectedResult else { return }
         switch item {
-        case .command(let action):
-            copyToClipboard(action.definition.trigger, label: "Copied command")
         case .calculator(let math):
             copyToClipboard(math.rawValue, label: "Copied \(math.rawValue)")
         case .dictionary(let entry):
@@ -435,13 +243,7 @@ final class LauncherViewModel {
     }
 
     func handleEscape() {
-        if isInAIMode {
-            if isStreamingAI {
-                stopStreamingAI()
-            } else {
-                exitAIMode()
-            }
-        } else if expandedDictionary != nil {
+        if expandedDictionary != nil {
             expandedDictionary = nil
             onPreferredHeightChange?(preferredHeight)
         } else {
@@ -465,23 +267,16 @@ final class LauncherViewModel {
 
         toastTask?.cancel()
         toastMessage = label
-        if dismissAfter {
-            toastTask = Task { [weak self] in
+        toastTask = Task { [weak self] in
+            if dismissAfter {
                 try? await Task.sleep(nanoseconds: 320_000_000)
                 guard !Task.isCancelled else { return }
                 self?.onRequestHide?()
+            } else {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                guard !Task.isCancelled else { return }
+                self?.toastMessage = nil
             }
-        } else {
-            scheduleToastClear()
-        }
-    }
-
-    private func scheduleToastClear() {
-        toastTask?.cancel()
-        toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard !Task.isCancelled else { return }
-            self?.toastMessage = nil
         }
     }
 

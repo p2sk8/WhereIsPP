@@ -28,14 +28,8 @@ struct LauncherTextField: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
-        if nsView.placeholderString != placeholder {
-            nsView.placeholderString = placeholder
-        }
         if nsView.stringValue != text {
             nsView.stringValue = text
-            if let editor = nsView.currentEditor() {
-                editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
-            }
         }
         if context.coordinator.lastFocusTrigger != focusTrigger {
             context.coordinator.lastFocusTrigger = focusTrigger
@@ -62,10 +56,10 @@ struct LauncherTextField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            // Suppress system beep for keys handled by our local event monitor
             if commandSelector == #selector(NSResponder.moveUp(_:))
                 || commandSelector == #selector(NSResponder.moveDown(_:))
                 || commandSelector == #selector(NSResponder.insertNewline(_:))
-                || commandSelector == #selector(NSResponder.insertTab(_:))
                 || commandSelector == #selector(NSResponder.cancelOperation(_:)) {
                 return true
             }
@@ -82,12 +76,7 @@ struct LauncherView: View {
         VStack(spacing: 0) {
             searchBar
 
-            if viewModel.isInAIMode {
-                Divider().opacity(0.4)
-                aiChatView
-                Divider().opacity(0.4)
-                footerBar
-            } else if let expanded = viewModel.expandedDictionary {
+            if let expanded = viewModel.expandedDictionary {
                 Divider().opacity(0.4)
                 expandedDictionaryView(expanded)
                 Divider().opacity(0.4)
@@ -110,27 +99,17 @@ struct LauncherView: View {
         )
     }
 
-    // MARK: - Search / Prompt Bar
+    // MARK: - Search Bar
 
     private var searchBar: some View {
         HStack(spacing: 12) {
-            if viewModel.isInAIMode {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-            } else {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.secondary)
 
             LauncherTextField(
                 text: $viewModel.query,
-                placeholder: viewModel.isInAIMode
-                    ? (viewModel.aiMessages.isEmpty
-                        ? "Ask \(viewModel.activeAIProviderName) anything…"
-                        : "Ask a follow-up…")
-                    : "Search apps, calculate, define, or /ai…",
+                placeholder: "Search apps, calculate, or define…",
                 focusTrigger: focusTrigger
             )
             .frame(height: 28)
@@ -143,23 +122,6 @@ struct LauncherView: View {
                     .padding(.vertical, 4)
                     .background(Color.accentColor.opacity(0.22), in: Capsule())
                     .transition(.opacity)
-            } else if viewModel.isStreamingAI {
-                Button {
-                    viewModel.stopStreamingAI()
-                } label: {
-                    HStack(spacing: 5) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.75)
-                        Text("Stop")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-                }
-                .buttonStyle(.plain)
             } else if !viewModel.query.isEmpty {
                 Button {
                     viewModel.query = ""
@@ -212,10 +174,6 @@ struct LauncherView: View {
     private func shouldShowSectionHeader(at index: Int) -> Bool {
         let current = viewModel.results[index]
         switch current {
-        case .command:
-            if index == 0 { return true }
-            if case .command = viewModel.results[index - 1] { return false }
-            return true
         case .calculator:
             return false
         case .app:
@@ -232,7 +190,6 @@ struct LauncherView: View {
     private func sectionHeader(for item: SearchResult) -> some View {
         let title: String = {
             switch item {
-            case .command: return "Commands"
             case .calculator: return "Calculator"
             case .app: return viewModel.isShowingRecentApps ? "Recent" : "Applications"
             case .dictionary: return "Dictionary"
@@ -251,8 +208,6 @@ struct LauncherView: View {
     @ViewBuilder
     private func rowView(for item: SearchResult, index: Int, isSelected: Bool) -> some View {
         switch item {
-        case .command(let action):
-            commandRow(action, isSelected: isSelected)
         case .calculator(let math):
             calculatorRow(math, isSelected: isSelected)
         case .app(let app, _):
@@ -260,67 +215,6 @@ struct LauncherView: View {
         case .dictionary(let entry):
             dictionaryRow(entry, isSelected: isSelected)
         }
-    }
-
-    private func commandRow(_ action: SlashCommandAction, isSelected: Bool) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: action.definition.symbolName)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                .frame(width: 28, height: 28)
-                .background(
-                    Color.primary.opacity(0.07),
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                )
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(action.definition.trigger)
-                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.primary)
-
-                    if action.definition.kind == .ai || action.definition.kind == .chat {
-                        Text(viewModel.activeAIProviderName)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
-                    }
-                }
-
-                Text(commandSubtitle(for: action))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            Text(commandBadge(for: action))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(selectionBackground(isSelected: isSelected))
-    }
-
-    private func commandSubtitle(for action: SlashCommandAction) -> String {
-        if !action.argument.isEmpty {
-            return "Ask \(viewModel.activeAIProviderName): \"\(action.argument)\""
-        }
-        return action.definition.subtitle
-    }
-
-    private func commandBadge(for action: SlashCommandAction) -> String {
-        if !action.argument.isEmpty {
-            return "⏎ Send"
-        }
-        if action.isAutocompleteOnly {
-            return "Tab"
-        }
-        return "⏎ Open"
     }
 
     private func calculatorRow(_ math: MathResult, isSelected: Bool) -> some View {
@@ -387,7 +281,10 @@ struct LauncherView: View {
     }
 
     private func appParentHint(for path: String) -> String? {
-        if path.hasPrefix("/System/Applications/Utilities/") || path.hasPrefix("/Applications/Utilities/") {
+        if path.hasPrefix("/System/Applications/Utilities/") {
+            return "Utilities"
+        }
+        if path.hasPrefix("/Applications/Utilities/") {
             return "Utilities"
         }
         return nil
@@ -431,146 +328,6 @@ struct LauncherView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(selectionBackground(isSelected: isSelected))
-    }
-
-    // MARK: - AI Chat View
-
-    private var aiChatView: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    viewModel.exitAIMode()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Back")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Text("\(viewModel.activeAIProviderName) · \(viewModel.aiSettings.model(for: viewModel.aiSettings.selectedProvider))")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-
-                Button {
-                    viewModel.openAISettingsFromPanel()
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("AI Settings")
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-
-            Divider().opacity(0.25)
-
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if viewModel.aiMessages.isEmpty && viewModel.aiError == nil {
-                            VStack(spacing: 6) {
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 24))
-                                    .foregroundStyle(.secondary)
-                                Text("Type a message above and press ⏎")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 90)
-                        }
-
-                        ForEach(viewModel.aiMessages) { message in
-                            aiMessageBubble(message)
-                                .id(message.id)
-                        }
-
-                        if let errorText = viewModel.aiError {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
-
-                                Button("Open AI Settings") {
-                                    viewModel.openAISettingsFromPanel()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                Color.red.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            )
-                            .id("ai-error")
-                        }
-
-                        Color.clear
-                            .frame(height: 1)
-                            .id("ai-bottom")
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                }
-                .onChange(of: viewModel.aiMessages.last?.content) { _, _ in
-                    proxy.scrollTo("ai-bottom", anchor: .bottom)
-                }
-                .onChange(of: viewModel.aiMessages.count) { _, _ in
-                    proxy.scrollTo("ai-bottom", anchor: .bottom)
-                }
-            }
-        }
-        .frame(height: 370)
-    }
-
-    private func aiMessageBubble(_ message: AIMessage) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(message.role == .user ? "You" : viewModel.activeAIProviderName)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(message.role == .user ? Color.secondary : Color.accentColor)
-                .textCase(.uppercase)
-
-            if message.content.isEmpty && viewModel.isStreamingAI {
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .scaleEffect(0.7)
-                    Text("Thinking…")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Text(localizedMarkdown(message.content))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.primary.opacity(0.95))
-                    .lineSpacing(3.5)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(message.role == .user ? Color.primary.opacity(0.06) : Color.accentColor.opacity(0.09))
-        )
-    }
-
-    private func localizedMarkdown(_ text: String) -> AttributedString {
-        (try? AttributedString(
-            markdown: text,
-            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        )) ?? AttributedString(text)
     }
 
     // MARK: - Expanded Dictionary View
@@ -627,20 +384,12 @@ struct LauncherView: View {
 
             Spacer()
 
-            if viewModel.isInAIMode {
-                keyHint("⏎", "Send")
-                keyHint("⌘C", "Copy")
-                keyHint("⌘K", "Clear")
-                keyHint("Esc", viewModel.isStreamingAI ? "Stop" : "Back")
-            } else if viewModel.expandedDictionary != nil {
+            if viewModel.expandedDictionary != nil {
                 keyHint("⏎", "Copy")
                 keyHint("⌘⏎", "Dictionary.app")
                 keyHint("Esc", "Back")
             } else if let selected = viewModel.selectedResult {
                 switch selected {
-                case .command(let action):
-                    keyHint("⏎", action.argument.isEmpty && action.isAutocompleteOnly ? "Complete" : "Run")
-                    keyHint("Esc", "Close")
                 case .calculator:
                     keyHint("⏎", "Copy")
                     keyHint("Esc", "Close")
