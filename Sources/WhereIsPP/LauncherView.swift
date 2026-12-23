@@ -546,7 +546,7 @@ struct LauncherView: View {
 
     private func agentUsageColor(_ level: AgentUsageLimit.Level) -> Color {
         switch level {
-        case .normal: return .green
+        case .normal: return .blue
         case .warning: return .yellow
         case .critical: return .red
         }
