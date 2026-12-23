@@ -767,6 +767,18 @@ struct LauncherView: View {
 
             Spacer(minLength: 6)
 
+            if let cartoon = CartoonCache.shared.image(for: entry.word) {
+                Image(nsImage: cartoon)
+                    .resizable()
+                    .aspectRatio(16.0 / 9.0, contentMode: .fill)
+                    .frame(width: 80, height: 45)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(palette.borderColor, lineWidth: 0.75)
+                    )
+            }
+
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(palette.tertiaryText)
@@ -1077,85 +1089,101 @@ struct LauncherView: View {
     }
 
     private func vocabWordCard(_ word: VocabWord) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(word.word)
-                    .font(.system(size: 16, weight: .bold, design: palette.fontDesign))
-                    .foregroundStyle(palette.primaryText)
+        let cartoon = CartoonCache.shared.image(for: word.word)
 
-                Text(word.status.displayName)
-                    .font(.system(size: 10.5, weight: .semibold, design: palette.fontDesign))
-                    .foregroundStyle(vocabStatusColor(word.status))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(vocabStatusColor(word.status).opacity(0.16), in: Capsule())
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(word.word)
+                        .font(.system(size: 16, weight: .bold, design: palette.fontDesign))
+                        .foregroundStyle(palette.primaryText)
 
-                if let rank = word.rank {
-                    Text("#\(rank)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(palette.tertiaryText)
-                }
+                    Text(word.status.displayName)
+                        .font(.system(size: 10.5, weight: .semibold, design: palette.fontDesign))
+                        .foregroundStyle(vocabStatusColor(word.status))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(vocabStatusColor(word.status).opacity(0.16), in: Capsule())
 
-                Spacer()
+                    if let rank = word.rank {
+                        Text("#\(rank)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.tertiaryText)
+                    }
 
-                if word.percentToKnown > 0 || word.status == .learning || word.status == .known {
-                    HStack(spacing: 6) {
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(palette.pillBackground)
-                            Capsule()
-                                .fill(Color.blue)
-                                .frame(width: 58 * CGFloat(min(max(word.percentToKnown, 0), 100)) / 100.0)
+                    Spacer()
+
+                    if word.percentToKnown > 0 || word.status == .learning || word.status == .known {
+                        HStack(spacing: 6) {
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(palette.pillBackground)
+                                Capsule()
+                                    .fill(Color.blue)
+                                    .frame(width: 58 * CGFloat(min(max(word.percentToKnown, 0), 100)) / 100.0)
+                            }
+                            .frame(width: 58, height: 5)
+
+                            Text("\(word.percentToKnown)%")
+                                .font(.system(size: 11, weight: .semibold, design: palette.fontDesign))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.secondaryText)
                         }
-                        .frame(width: 58, height: 5)
-
-                        Text("\(word.percentToKnown)%")
-                            .font(.system(size: 11, weight: .semibold, design: palette.fontDesign))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.secondaryText)
                     }
                 }
-            }
 
-            if !word.meaning.isEmpty {
-                Text(word.meaning)
-                    .font(.system(size: 13, design: palette.fontDesign))
-                    .foregroundStyle(palette.primaryText.opacity(0.94))
-                    .textSelection(.enabled)
-            }
+                if !word.meaning.isEmpty {
+                    Text(word.meaning)
+                        .font(.system(size: 13, design: palette.fontDesign))
+                        .foregroundStyle(palette.primaryText.opacity(0.94))
+                        .textSelection(.enabled)
+                }
 
-            if let thai = word.thai, !thai.isEmpty {
-                Text(thai)
-                    .font(.system(size: 13, weight: .medium, design: palette.fontDesign))
+                if let thai = word.thai, !thai.isEmpty {
+                    Text(thai)
+                        .font(.system(size: 13, weight: .medium, design: palette.fontDesign))
+                        .foregroundStyle(palette.secondaryText)
+                        .textSelection(.enabled)
+                }
+
+                if let note = word.note, !note.isEmpty {
+                    Text("Note: \(note)")
+                        .font(.system(size: 12, design: palette.fontDesign))
+                        .foregroundStyle(palette.tertiaryText)
+                        .textSelection(.enabled)
+                }
+
+                HStack(spacing: 6) {
+                    vocabActionButton("Learning", active: word.status == .learning) {
+                        viewModel.saveWordToInMyLife(word: word.word, status: .learning)
+                    }
+                    vocabActionButton("Later", active: word.status == .later) {
+                        viewModel.saveWordToInMyLife(word: word.word, status: .later)
+                    }
+                    vocabActionButton("Known", active: word.status == .known) {
+                        viewModel.saveWordToInMyLife(word: word.word, status: .known)
+                    }
+                    Spacer()
+                    Button("Copy") {
+                        viewModel.copyVocabWord(word)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
                     .foregroundStyle(palette.secondaryText)
-                    .textSelection(.enabled)
+                }
+                .padding(.top, 2)
             }
 
-            if let note = word.note, !note.isEmpty {
-                Text("Note: \(note)")
-                    .font(.system(size: 12, design: palette.fontDesign))
-                    .foregroundStyle(palette.tertiaryText)
-                    .textSelection(.enabled)
+            if let cartoon {
+                Image(nsImage: cartoon)
+                    .resizable()
+                    .aspectRatio(16.0 / 9.0, contentMode: .fill)
+                    .frame(width: 152, height: 86)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(palette.borderColor, lineWidth: 1)
+                    )
             }
-
-            HStack(spacing: 6) {
-                vocabActionButton("Learning", active: word.status == .learning) {
-                    viewModel.saveWordToInMyLife(word: word.word, status: .learning)
-                }
-                vocabActionButton("Later", active: word.status == .later) {
-                    viewModel.saveWordToInMyLife(word: word.word, status: .later)
-                }
-                vocabActionButton("Known", active: word.status == .known) {
-                    viewModel.saveWordToInMyLife(word: word.word, status: .known)
-                }
-                Spacer()
-                Button("Copy") {
-                    viewModel.copyVocabWord(word)
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
-                .foregroundStyle(palette.secondaryText)
-            }
-            .padding(.top, 2)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -1237,14 +1265,28 @@ struct LauncherView: View {
             .padding(.bottom, 10)
 
             ScrollView(.vertical, showsIndicators: true) {
-                Text(entry.fullDefinition)
-                    .font(.system(size: 13.5, design: palette.fontDesign))
-                    .foregroundStyle(palette.primaryText.opacity(0.94))
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 14)
+                VStack(alignment: .leading, spacing: 12) {
+                    if let cartoon = CartoonCache.shared.image(for: entry.word) {
+                        Image(nsImage: cartoon)
+                            .resizable()
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .frame(maxWidth: 260)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(palette.borderColor, lineWidth: 1)
+                            )
+                    }
+
+                    Text(entry.fullDefinition)
+                        .font(.system(size: 13.5, design: palette.fontDesign))
+                        .foregroundStyle(palette.primaryText.opacity(0.94))
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 14)
             }
         }
         .frame(height: 340)

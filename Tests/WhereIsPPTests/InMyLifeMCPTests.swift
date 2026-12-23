@@ -95,4 +95,20 @@ struct InMyLifeMCPTests {
             _ = try InMyLifeMCPClient.extractToolText(from: Data(errResp.utf8), contentType: "application/json")
         }
     }
+
+    @Test("CartoonIllustration returns URL only for existing cartoon SVGs and blocks traversal")
+    func cartoonLookup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("whereispp-cartoons-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let svgURL = dir.appendingPathComponent("abandon.svg")
+        try Data("<svg/>".utf8).write(to: svgURL)
+
+        #expect(CartoonIllustration.url(for: "Abandon", directory: dir)?.lastPathComponent == "abandon.svg")
+        #expect(CartoonIllustration.url(for: "  abandon ", directory: dir)?.lastPathComponent == "abandon.svg")
+        #expect(CartoonIllustration.url(for: "nonexistent", directory: dir) == nil)
+        #expect(CartoonIllustration.url(for: "../abandon", directory: dir) == nil)
+        #expect(CartoonIllustration.url(for: "a/b", directory: dir) == nil)
+    }
 }
