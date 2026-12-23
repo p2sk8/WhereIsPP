@@ -10,7 +10,7 @@ public struct SearchEngine: Sendable {
         maxAppResults: Int = 8,
         maxSettingsResults: Int = 4,
         maxFileResults: Int = 6,
-        maxRecentApps: Int = 5
+        maxRecentApps: Int = 7
     ) {
         self.maxAppResults = maxAppResults
         self.maxSettingsResults = maxSettingsResults
@@ -25,12 +25,13 @@ public struct SearchEngine: Sendable {
         usage: [String: AppUsageRecord],
         agentUsage: [AgentUsageLimit] = [],
         files: [FileItem] = [],
+        recentSearches: [RecentSearchItem] = [],
         now: Date = Date()
     ) -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if trimmed.isEmpty {
-            return recentApps(apps: apps, usage: usage)
+            return recentItems(apps: apps, files: files, usage: usage, recentSearches: recentSearches)
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
@@ -80,7 +81,7 @@ public struct SearchEngine: Sendable {
     ) -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return recentApps(apps: apps, usage: usage)
+            return recentItems(apps: apps, files: [], usage: usage, recentSearches: [])
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
@@ -169,16 +170,57 @@ public struct SearchEngine: Sendable {
         return actions.map { .command($0) }
     }
 
-    private func recentApps(apps: [AppItem], usage: [String: AppUsageRecord]) -> [SearchResult] {
-        let usedApps = apps.compactMap { app -> (AppItem, Date)? in
-            guard let record = usage[app.path] else { return nil }
-            return (app, record.lastLaunched)
-        }
-        .sorted { $0.1 > $1.1 }
-        .prefix(maxRecentApps)
-        .map { SearchResult.app($0.0, score: 0) }
+    private func recentItems(
+        apps: [AppItem],
+        files: [FileItem],
+        usage: [String: AppUsageRecord],
+        recentSearches: [RecentSearchItem]
+    ) -> [SearchResult] {
+        var dated: [(SearchResult, Date)] = []
 
-        return Array(usedApps)
+        for app in apps {
+            if let record = usage[app.path] {
+                dated.append((.app(app, score: 0), record.lastLaunched))
+            }
+        }
+
+        for pane in SystemSettingsCatalog.allPanes {
+            if let record = usage[pane.urlString] {
+                dated.append((.setting(pane, score: 0), record.lastLaunched))
+            }
+        }
+
+        var seenFilePaths = Set<String>()
+        for file in files {
+            if let record = usage[file.path] {
+                seenFilePaths.insert(file.path)
+                dated.append((.file(file, score: 0), record.lastLaunched))
+            }
+        }
+
+        // Also include recently opened Spotlight files/folders not in shallowFiles (if they still exist)
+        let appPaths = Set(apps.map(\.path))
+        let fm = FileManager.default
+        for (path, record) in usage {
+            guard path.hasPrefix("/"),
+                  !appPaths.contains(path),
+                  !seenFilePaths.contains(path),
+                  !FilePathFilter.shouldExclude(path: path) else {
+                continue
+            }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &isDir) else { continue }
+            let url = URL(fileURLWithPath: path)
+            let item = FileItem(name: url.lastPathComponent, path: path, isDirectory: isDir.boolValue)
+            dated.append((.file(item, score: 0), record.lastLaunched))
+        }
+
+        for recent in recentSearches {
+            dated.append((.recentSearch(recent), recent.timestamp))
+        }
+
+        dated.sort { $0.1 > $1.1 }
+        return Array(dated.prefix(maxRecentApps).map(\.0))
     }
 
     private func matchApps(

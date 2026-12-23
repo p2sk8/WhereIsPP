@@ -334,6 +334,9 @@ struct LauncherView: View {
     }
 
     private func shouldShowSectionHeader(at index: Int) -> Bool {
+        if viewModel.isShowingRecentApps {
+            return index == 0
+        }
         let current = viewModel.results[index]
         switch current {
         case .command:
@@ -347,6 +350,10 @@ struct LauncherView: View {
         case .agentUsage:
             if index == 0 { return true }
             if case .agentUsage = viewModel.results[index - 1] { return false }
+            return true
+        case .recentSearch:
+            if index == 0 { return true }
+            if case .recentSearch = viewModel.results[index - 1] { return false }
             return true
         case .calculator:
             return false
@@ -371,12 +378,16 @@ struct LauncherView: View {
 
     private func sectionHeader(for item: SearchResult) -> some View {
         let title: String = {
+            if viewModel.isShowingRecentApps {
+                return "Recent"
+            }
             switch item {
             case .command: return "Commands"
             case .themeOption: return "Themes"
             case .agentUsage: return "AI usage"
+            case .recentSearch: return "Recent"
             case .calculator: return "Calculator"
-            case .app: return viewModel.isShowingRecentApps ? "Recent" : "Applications"
+            case .app: return "Applications"
             case .setting: return "System Settings"
             case .file: return "Files & Folders"
             case .dictionary: return "Dictionary"
@@ -401,6 +412,8 @@ struct LauncherView: View {
             themeRow(theme, isSelected: isSelected)
         case .agentUsage(let limit):
             agentUsageRow(limit, isSelected: isSelected)
+        case .recentSearch(let recent):
+            recentSearchRow(recent, index: index, isSelected: isSelected)
         case .calculator(let math):
             calculatorRow(math, isSelected: isSelected)
         case .app(let app, _):
@@ -573,6 +586,42 @@ struct LauncherView: View {
         case .warning: return .yellow
         case .critical: return .red
         }
+    }
+
+    private func recentSearchRow(_ item: RecentSearchItem, index: Int, isSelected: Bool) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: item.symbolName)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
+                .frame(width: 28, height: 28)
+                .background(
+                    palette.pillBackground,
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.query)
+                    .font(.system(size: 14, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+
+                Text(item.subtitle)
+                    .font(.system(size: 11.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if index < 9 {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(isSelected ? palette.accent : palette.tertiaryText)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(selectionBackground(isSelected: isSelected))
     }
 
     private func commandSubtitle(for action: SlashCommandAction) -> String {
@@ -1339,6 +1388,9 @@ struct LauncherView: View {
                     keyHint("Esc", "Close")
                 case .agentUsage(let limit):
                     keyHint("⏎", limit.limitName == nil ? "Open App" : "Copy")
+                    keyHint("Esc", "Close")
+                case .recentSearch:
+                    keyHint("⏎", "Run")
                     keyHint("Esc", "Close")
                 case .calculator:
                     keyHint("⏎", "Copy")

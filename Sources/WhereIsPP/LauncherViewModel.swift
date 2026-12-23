@@ -53,8 +53,9 @@ final class LauncherViewModel {
     @ObservationIgnored private let fileIndexer = ShallowFileIndexer()
     @ObservationIgnored private let spotlightSearcher = SpotlightFileSearcher()
     @ObservationIgnored private let usageStore = UsageStore()
+    @ObservationIgnored private let recentSearchStore = RecentSearchStore()
     @ObservationIgnored private let agentUsageReader = AgentUsageReader()
-    @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxSettingsResults: 4, maxFileResults: 6, maxRecentApps: 5)
+    @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxSettingsResults: 4, maxFileResults: 6, maxRecentApps: 7)
     @ObservationIgnored private let dictionaryProvider = SystemDictionaryProvider()
     @ObservationIgnored private let aiClient = AIClient()
     @ObservationIgnored private let inMyLifeClient = InMyLifeMCPClient()
@@ -62,6 +63,7 @@ final class LauncherViewModel {
     @ObservationIgnored private var apps: [AppItem] = []
     @ObservationIgnored private var shallowFiles: [FileItem] = []
     @ObservationIgnored private var usage: [String: AppUsageRecord] = [:]
+    @ObservationIgnored private var recentSearches: [RecentSearchItem] = []
     @ObservationIgnored private var dictionaryTask: Task<Void, Never>?
     @ObservationIgnored private var fileSearchTask: Task<Void, Never>?
     @ObservationIgnored private var aiTask: Task<Void, Never>?
@@ -79,6 +81,7 @@ final class LauncherViewModel {
         self.themeStore = themeStore
         self.inMyLifeStore = inMyLifeStore
         usage = usageStore.loadAll()
+        recentSearches = recentSearchStore.loadAll()
         reindexApps()
         reindexShallowFiles()
         startWatchingAppDirectories()
@@ -193,13 +196,31 @@ final class LauncherViewModel {
         var hasCommands = false
         var hasThemes = false
         var hasAgentUsage = false
+        var hasRecent = false
         var hasCalc = false
         var hasApps = false
         var hasSettings = false
         var hasFiles = false
         var hasDict = false
 
+        let unifiedRecent = isShowingRecentApps
+
         for item in results {
+            if unifiedRecent {
+                if !hasRecent {
+                    hasRecent = true
+                    contentHeight += 24
+                }
+                switch item {
+                case .app: contentHeight += 42
+                case .setting: contentHeight += 46
+                case .file: contentHeight += 44
+                case .recentSearch: contentHeight += 44
+                default: contentHeight += 44
+                }
+                continue
+            }
+
             switch item {
             case .command:
                 if !hasCommands {
@@ -219,6 +240,12 @@ final class LauncherViewModel {
                     contentHeight += 24
                 }
                 contentHeight += 50
+            case .recentSearch:
+                if !hasRecent {
+                    hasRecent = true
+                    contentHeight += 24
+                }
+                contentHeight += 44
             case .calculator:
                 hasCalc = true
                 contentHeight += 64
@@ -276,7 +303,8 @@ final class LauncherViewModel {
             apps: apps,
             usage: usage,
             agentUsage: agentUsage,
-            files: shallowFiles
+            files: shallowFiles,
+            recentSearches: recentSearches
         )
         results = instant
         clampSelection()
@@ -438,7 +466,15 @@ final class LauncherViewModel {
                 copyToClipboard(limit.copyText(), label: "Copied usage")
             }
 
+        case .recentSearch(let recent):
+            activateRecentSearch(recent)
+
         case .calculator(let math):
+            recentSearches = recentSearchStore.record(
+                query: math.expression,
+                subtitle: "Calculator · \(math.formattedValue)",
+                symbolName: "equal.circle.fill"
+            )
             let text = alternate ? math.formattedValue : math.rawValue
             copyToClipboard(text, label: "Copied \(text)", dismissAfter: true)
 
@@ -472,12 +508,34 @@ final class LauncherViewModel {
             }
 
         case .dictionary(let entry):
+            recentSearches = recentSearchStore.record(
+                query: entry.word,
+                subtitle: "Dictionary",
+                symbolName: "book.closed.fill"
+            )
             if alternate {
                 openInDictionaryApp(entry.word)
             } else {
                 expandedDictionary = entry
                 onPreferredHeightChange?(preferredHeight)
             }
+        }
+    }
+
+    private func activateRecentSearch(_ item: RecentSearchItem) {
+        let trimmed = item.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+
+        if lower == "/vocab" {
+            enterVocabMode(initialQuery: "")
+        } else if lower.hasPrefix("/vocab ") {
+            let arg = String(trimmed.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+            enterVocabMode(initialQuery: arg)
+        } else if lower.hasPrefix("/ai ") {
+            let prompt = String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+            enterAIMode(resetHistory: true, initialPrompt: prompt)
+        } else {
+            query = trimmed
         }
     }
 
@@ -488,6 +546,11 @@ final class LauncherViewModel {
                 query = "/ai "
                 return
             }
+            recentSearches = recentSearchStore.record(
+                query: "/ai \(action.argument)",
+                subtitle: "AI · \(activeAIProviderName)",
+                symbolName: "sparkles"
+            )
             enterAIMode(resetHistory: true, initialPrompt: action.argument)
 
         case .chat:
@@ -675,6 +738,13 @@ final class LauncherViewModel {
 
         let trimmed = rawSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         vocabLastQuery = trimmed
+        if !trimmed.isEmpty {
+            recentSearches = recentSearchStore.record(
+                query: "/vocab \(trimmed)",
+                subtitle: "In My Life · Vocabulary",
+                symbolName: "character.book.closed.fill"
+            )
+        }
 
         let client = inMyLifeClient
         vocabTask = Task { [weak self] in
@@ -826,6 +896,8 @@ final class LauncherViewModel {
             copyToClipboard(theme.displayName, label: "Copied theme name")
         case .agentUsage(let limit):
             copyToClipboard(limit.copyText(), label: "Copied usage")
+        case .recentSearch(let recent):
+            copyToClipboard(recent.query, label: "Copied query")
         case .calculator(let math):
             copyToClipboard(math.rawValue, label: "Copied \(math.rawValue)")
         case .dictionary(let entry):
