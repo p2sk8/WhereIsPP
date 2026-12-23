@@ -126,6 +126,9 @@ struct LauncherView: View {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
                 palette.backgroundOverlay
+                if palette.showsBlueprintGrid {
+                    BlueprintGridView()
+                }
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: palette.cornerRadius, style: .continuous))
@@ -777,5 +780,28 @@ struct LauncherView: View {
                 RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
                     .strokeBorder(isSelected ? palette.selectionBorder : Color.clear, lineWidth: 1)
             )
+    }
+}
+
+private struct BlueprintGridView: View {
+    var body: some View {
+        Canvas { context, size in
+            let step: CGFloat = 18
+            var path = Path()
+            var x: CGFloat = step
+            while x < size.width {
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+                x += step
+            }
+            var y: CGFloat = step
+            while y < size.height {
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: size.width, y: y))
+                y += step
+            }
+            context.stroke(path, with: .color(Color(red: 0.35, green: 0.55, blue: 1.0, opacity: 0.09)), lineWidth: 0.6)
+        }
+        .allowsHitTesting(false)
     }
 }

@@ -53,7 +53,7 @@ public struct SlashCommandDefinition: Identifiable, Hashable, Sendable {
         SlashCommandDefinition(
             trigger: "/theme",
             title: "/theme",
-            subtitle: "Switch appearance (Native Glass, Catppuccin Mocha, Retro Terminal)",
+            subtitle: "Switch appearance theme live",
             symbolName: "paintpalette.fill",
             kind: .theme,
             expectsArgument: false

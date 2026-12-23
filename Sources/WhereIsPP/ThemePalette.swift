@@ -9,6 +9,7 @@ struct ThemePalette {
     let rowCornerRadius: CGFloat
     let fontDesign: Font.Design
     let usesMonospaceInput: Bool
+    let showsBlueprintGrid: Bool
 
     let backgroundOverlay: Color
     let borderColor: Color
@@ -46,6 +47,7 @@ struct ThemePalette {
                 rowCornerRadius: 9,
                 fontDesign: .default,
                 usesMonospaceInput: false,
+                showsBlueprintGrid: false,
                 backgroundOverlay: .clear,
                 borderColor: Color.primary.opacity(0.14),
                 dividerColor: Color.primary.opacity(0.14),
@@ -72,6 +74,49 @@ struct ThemePalette {
                 ]
             )
 
+        case .p2sk8Cobalt:
+            // Matched to P2SK8 cobalt-blueprint wallpaper with hot magenta & skateboard coral accents
+            let deepCobalt = Color(hex: 0x091145)
+            let footerCobalt = Color(hex: 0x060B2E)
+            let gridBlue = Color(hex: 0x3D63FF)
+            let stickerWhite = Color(hex: 0xF5F7FF)
+            let periwinkle = Color(hex: 0x9BB2FF)
+            let blueprintMuted = Color(hex: 0x5B73BA)
+            let hotMagenta = Color(hex: 0xF03E72)
+            let skateCoral = Color(hex: 0xFF7452)
+            let skyGlow = Color(hex: 0x6AA8FF)
+            let errRed = Color(hex: 0xFF6B8B)
+
+            return ThemePalette(
+                theme: .p2sk8Cobalt,
+                colorScheme: .dark,
+                cornerRadius: 15,
+                rowCornerRadius: 9,
+                fontDesign: .rounded,
+                usesMonospaceInput: false,
+                showsBlueprintGrid: true,
+                backgroundOverlay: deepCobalt.opacity(0.86),
+                borderColor: gridBlue.opacity(0.55),
+                dividerColor: gridBlue.opacity(0.24),
+                footerBackground: footerCobalt.opacity(0.82),
+                primaryText: stickerWhite,
+                secondaryText: periwinkle,
+                tertiaryText: blueprintMuted,
+                accent: hotMagenta,
+                calculatorAccent: skateCoral,
+                aiAccent: skyGlow,
+                errorColor: errRed,
+                selectionFill: hotMagenta.opacity(0.22),
+                selectionBorder: hotMagenta.opacity(0.55),
+                pillBackground: gridBlue.opacity(0.20),
+                userBubbleFill: gridBlue.opacity(0.18),
+                assistantBubbleFill: hotMagenta.opacity(0.14),
+                inputTextNSColor: NSColor(hex: 0xF5F7FF),
+                inputPlaceholderNSColor: NSColor(hex: 0x6982CC),
+                inputCursorNSColor: NSColor(hex: 0xF03E72),
+                swatches: [deepCobalt, hotMagenta, skateCoral, stickerWhite]
+            )
+
         case .catppuccinMocha:
             // Official Catppuccin Mocha palette
             let base = Color(hex: 0x1E1E2E)
@@ -92,6 +137,7 @@ struct ThemePalette {
                 rowCornerRadius: 10,
                 fontDesign: .rounded,
                 usesMonospaceInput: false,
+                showsBlueprintGrid: false,
                 backgroundOverlay: base.opacity(0.88),
                 borderColor: lavender.opacity(0.28),
                 dividerColor: surface0.opacity(0.9),
@@ -130,6 +176,7 @@ struct ThemePalette {
                 rowCornerRadius: 6,
                 fontDesign: .monospaced,
                 usesMonospaceInput: true,
+                showsBlueprintGrid: false,
                 backgroundOverlay: bg.opacity(0.93),
                 borderColor: phosphor.opacity(0.38),
                 dividerColor: phosphor.opacity(0.20),

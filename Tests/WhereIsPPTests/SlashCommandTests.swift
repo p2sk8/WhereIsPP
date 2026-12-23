@@ -46,7 +46,9 @@ struct SlashCommandTests {
 
     @Test("Theme matching filters presets by name and keyword")
     func themeMatching() {
-        #expect(AppTheme.matching("").count == 3)
+        #expect(AppTheme.matching("").count == 4)
+        #expect(AppTheme.matching("cobalt") == [.p2sk8Cobalt])
+        #expect(AppTheme.matching("p2sk8") == [.p2sk8Cobalt])
         #expect(AppTheme.matching("mocha") == [.catppuccinMocha])
         #expect(AppTheme.matching("retro") == [.retroTerminal])
         #expect(AppTheme.matching("green") == [.retroTerminal])
