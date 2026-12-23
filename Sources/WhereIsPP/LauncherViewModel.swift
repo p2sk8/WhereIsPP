@@ -125,6 +125,7 @@ final class LauncherViewModel {
         var hasThemes = false
         var hasCalc = false
         var hasApps = false
+        var hasSettings = false
         var hasDict = false
 
         for item in results {
@@ -150,6 +151,12 @@ final class LauncherViewModel {
                     contentHeight += 24
                 }
                 contentHeight += 42
+            case .setting:
+                if !hasSettings {
+                    hasSettings = true
+                    contentHeight += 24
+                }
+                contentHeight += 46
             case .dictionary:
                 if !hasDict {
                     hasDict = true
@@ -293,6 +300,13 @@ final class LauncherViewModel {
                 NSWorkspace.shared.openApplication(at: app.url, configuration: config) { _, _ in }
                 onRequestHide?()
             }
+
+        case .setting(let pane, _):
+            usage = usageStore.recordLaunch(for: pane.urlString)
+            if let url = pane.url {
+                NSWorkspace.shared.open(url)
+            }
+            onRequestHide?()
 
         case .dictionary(let entry):
             if alternate {
@@ -469,6 +483,8 @@ final class LauncherViewModel {
             copyToClipboard("\(entry.word): \(entry.fullDefinition)", label: "Copied definition")
         case .app(let app, _):
             copyToClipboard(app.path, label: "Copied path")
+        case .setting(let pane, _):
+            copyToClipboard(pane.urlString, label: "Copied settings URL")
         }
     }
 

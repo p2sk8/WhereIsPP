@@ -5,6 +5,7 @@ A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + A
 ## Features
 
 - **App Launcher** — Instant fuzzy search across `/Applications`, `/System/Applications`, `~/Applications`, and Finder, with frecency ranking and cached native icons.
+- **System Settings Deep Links** — Jump directly to 38 macOS System Settings panes using natural keywords (e.g., `brightness` / `change brightness` → Displays, `dark mode` → Appearance, `volume` → Sound, `keyboard shortcuts` → Keyboard).
 - **Inline Calculator** — Safe, live math evaluation (`+ - * / % ^`, parentheses, percentages like `15% of 240`, `200 + 10%`, constants, and math functions). Press `⏎` to copy.
 - **Offline Dictionary** — Built-in macOS `DictionaryServices` definitions shown automatically below matching apps (or prioritized with `d <word>` / `define <word>`). Press `⏎` to expand inline or `⌘⏎` to open in Dictionary.app.
 - **Slash Commands & Cloud AI** — Prefix commands with `/`: `/ai <prompt>` for quick inline streamed answers, `/chat` for interactive multi-turn AI chat, `/theme` to switch themes live (**Native Glass**, **P2SK8 Cobalt**, **Catppuccin Mocha**, **Retro Terminal**), and `/settings` to configure **Gemini**, **OpenAI**, or **Claude** (API keys stored securely in macOS Keychain).

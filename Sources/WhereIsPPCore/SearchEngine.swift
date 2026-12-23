@@ -2,14 +2,16 @@ import Foundation
 
 public struct SearchEngine: Sendable {
     public let maxAppResults: Int
+    public let maxSettingsResults: Int
     public let maxRecentApps: Int
 
-    public init(maxAppResults: Int = 8, maxRecentApps: Int = 5) {
+    public init(maxAppResults: Int = 8, maxSettingsResults: Int = 4, maxRecentApps: Int = 5) {
         self.maxAppResults = maxAppResults
+        self.maxSettingsResults = maxSettingsResults
         self.maxRecentApps = maxRecentApps
     }
 
-    /// Computes immediate synchronous results (slash commands, calculator, and matching apps).
+    /// Computes immediate synchronous results (slash commands, calculator, apps, and System Settings panes).
     public func instantResults(
         query: String,
         apps: [AppItem],
@@ -33,7 +35,24 @@ public struct SearchEngine: Sendable {
         }
 
         let matchedApps = matchApps(query: trimmed, apps: apps, usage: usage, now: now)
-        results.append(contentsOf: matchedApps)
+        let matchedSettings = matchSettings(query: trimmed, usage: usage, now: now)
+
+        let topAppScore = matchedApps.first.flatMap { item -> Int? in
+            if case .app(_, let score) = item { return score }
+            return nil
+        } ?? 0
+        let topSettingScore = matchedSettings.first.flatMap { item -> Int? in
+            if case .setting(_, let score) = item { return score }
+            return nil
+        } ?? 0
+
+        if topSettingScore > topAppScore {
+            results.append(contentsOf: matchedSettings)
+            results.append(contentsOf: matchedApps)
+        } else {
+            results.append(contentsOf: matchedApps)
+            results.append(contentsOf: matchedSettings)
+        }
 
         return results
     }
@@ -133,5 +152,29 @@ public struct SearchEngine: Sendable {
         }
 
         return scored.prefix(maxAppResults).map { SearchResult.app($0.0, score: $0.1) }
+    }
+
+    private func matchSettings(
+        query: String,
+        usage: [String: AppUsageRecord],
+        now: Date
+    ) -> [SearchResult] {
+        var scored: [(SettingsPaneItem, Int)] = []
+
+        for pane in SystemSettingsCatalog.allPanes {
+            if let baseScore = SystemSettingsCatalog.match(query: query, pane: pane) {
+                let bonus = FuzzyMatcher.frecencyBonus(for: usage[pane.urlString], now: now)
+                scored.append((pane, baseScore + bonus))
+            }
+        }
+
+        scored.sort { lhs, rhs in
+            if lhs.1 != rhs.1 {
+                return lhs.1 > rhs.1
+            }
+            return lhs.0.title.localizedCaseInsensitiveCompare(rhs.0.title) == .orderedAscending
+        }
+
+        return scored.prefix(maxSettingsResults).map { SearchResult.setting($0.0, score: $0.1) }
     }
 }

@@ -334,6 +334,10 @@ struct LauncherView: View {
             if index == 0 { return true }
             if case .app = viewModel.results[index - 1] { return false }
             return true
+        case .setting:
+            if index == 0 { return true }
+            if case .setting = viewModel.results[index - 1] { return false }
+            return true
         case .dictionary:
             if index == 0 { return true }
             if case .dictionary = viewModel.results[index - 1] { return false }
@@ -348,6 +352,7 @@ struct LauncherView: View {
             case .themeOption: return "Themes"
             case .calculator: return "Calculator"
             case .app: return viewModel.isShowingRecentApps ? "Recent" : "Applications"
+            case .setting: return "System Settings"
             case .dictionary: return "Dictionary"
             }
         }()
@@ -372,6 +377,8 @@ struct LauncherView: View {
             calculatorRow(math, isSelected: isSelected)
         case .app(let app, _):
             appRow(app, index: index, isSelected: isSelected)
+        case .setting(let pane, _):
+            settingRow(pane, index: index, isSelected: isSelected)
         case .dictionary(let entry):
             dictionaryRow(entry, isSelected: isSelected)
         }
@@ -551,6 +558,42 @@ struct LauncherView: View {
             return "Utilities"
         }
         return nil
+    }
+
+    private func settingRow(_ pane: SettingsPaneItem, index: Int, isSelected: Bool) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: pane.symbolName)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
+                .frame(width: 28, height: 28)
+                .background(
+                    palette.pillBackground,
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(pane.title)
+                    .font(.system(size: 14, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+
+                Text(pane.subtitle)
+                    .font(.system(size: 11.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if index < 9 {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(isSelected ? palette.accent : palette.tertiaryText)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(selectionBackground(isSelected: isSelected))
     }
 
     private func dictionaryRow(_ entry: DictionaryEntry, isSelected: Bool) -> some View {
@@ -810,6 +853,9 @@ struct LauncherView: View {
                 case .app:
                     keyHint("⏎", "Open")
                     keyHint("⌘⏎", "Reveal")
+                    keyHint("Esc", "Close")
+                case .setting:
+                    keyHint("⏎", "Open Settings")
                     keyHint("Esc", "Close")
                 case .dictionary:
                     keyHint("⏎", "Expand")
