@@ -29,6 +29,7 @@ final class LauncherViewModel {
     var aiError: String?
 
     let aiSettings: AISettings
+    let themeStore: ThemeStore
 
     @ObservationIgnored var onRequestHide: (() -> Void)?
     @ObservationIgnored var onPreferredHeightChange: ((CGFloat) -> Void)?
@@ -47,8 +48,9 @@ final class LauncherViewModel {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: DirectoryWatcher?
 
-    init(aiSettings: AISettings = AISettings()) {
+    init(aiSettings: AISettings = AISettings(), themeStore: ThemeStore = ThemeStore()) {
         self.aiSettings = aiSettings
+        self.themeStore = themeStore
         usage = usageStore.loadAll()
         reindexApps()
         startWatchingAppDirectories()
@@ -109,6 +111,7 @@ final class LauncherViewModel {
 
         var contentHeight: CGFloat = 12
         var hasCommands = false
+        var hasThemes = false
         var hasCalc = false
         var hasApps = false
         var hasDict = false
@@ -121,6 +124,12 @@ final class LauncherViewModel {
                     contentHeight += 24
                 }
                 contentHeight += 48
+            case .themeOption:
+                if !hasThemes {
+                    hasThemes = true
+                    contentHeight += 24
+                }
+                contentHeight += 50
             case .calculator:
                 hasCalc = true
                 contentHeight += 64
@@ -251,6 +260,9 @@ final class LauncherViewModel {
         case .command(let action):
             handleCommand(action)
 
+        case .themeOption(let theme):
+            selectTheme(theme)
+
         case .calculator(let math):
             let text = alternate ? math.formattedValue : math.rawValue
             copyToClipboard(text, label: "Copied \(text)", dismissAfter: true)
@@ -296,10 +308,19 @@ final class LauncherViewModel {
                 initialPrompt: action.argument.isEmpty ? nil : action.argument
             )
 
+        case .theme:
+            query = "/theme "
+
         case .settings:
             onRequestHide?()
             onOpenSettings?()
         }
+    }
+
+    func selectTheme(_ theme: AppTheme) {
+        themeStore.selectedTheme = theme
+        toastMessage = "Theme: \(theme.displayName)"
+        scheduleToastClear()
     }
 
     // MARK: - AI Mode
@@ -425,6 +446,8 @@ final class LauncherViewModel {
         switch item {
         case .command(let action):
             copyToClipboard(action.definition.trigger, label: "Copied command")
+        case .themeOption(let theme):
+            copyToClipboard(theme.displayName, label: "Copied theme name")
         case .calculator(let math):
             copyToClipboard(math.rawValue, label: "Copied \(math.rawValue)")
         case .dictionary(let entry):

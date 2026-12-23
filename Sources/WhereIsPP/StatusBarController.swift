@@ -1,4 +1,5 @@
 import AppKit
+import WhereIsPPCore
 
 @MainActor
 final class StatusBarController: NSObject, NSMenuDelegate {
@@ -7,29 +8,35 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private let onOpenLauncher: () -> Void
     private let onOpenAISettings: () -> Void
+    private let onSelectTheme: (AppTheme) -> Void
     private let onSelectHotKey: (HotKeyOption) -> Void
     private let onReindex: () -> Void
     private let onQuit: () -> Void
     private let hotKeyStateProvider: () -> (option: HotKeyOption, isRegistered: Bool)
+    private let themeProvider: () -> AppTheme
     private let appCountProvider: () -> Int
     private let aiProviderNameProvider: () -> String
 
     init(
         onOpenLauncher: @escaping () -> Void,
         onOpenAISettings: @escaping () -> Void,
+        onSelectTheme: @escaping (AppTheme) -> Void,
         onSelectHotKey: @escaping (HotKeyOption) -> Void,
         onReindex: @escaping () -> Void,
         onQuit: @escaping () -> Void,
         hotKeyStateProvider: @escaping () -> (option: HotKeyOption, isRegistered: Bool),
+        themeProvider: @escaping () -> AppTheme,
         appCountProvider: @escaping () -> Int,
         aiProviderNameProvider: @escaping () -> String
     ) {
         self.onOpenLauncher = onOpenLauncher
         self.onOpenAISettings = onOpenAISettings
+        self.onSelectTheme = onSelectTheme
         self.onSelectHotKey = onSelectHotKey
         self.onReindex = onReindex
         self.onQuit = onQuit
         self.hotKeyStateProvider = hotKeyStateProvider
+        self.themeProvider = themeProvider
         self.appCountProvider = appCountProvider
         self.aiProviderNameProvider = aiProviderNameProvider
 
@@ -80,6 +87,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         )
         aiSettingsItem.target = self
         menu.addItem(aiSettingsItem)
+
+        // Theme submenu
+        let activeTheme = themeProvider()
+        let themeSubmenuItem = NSMenuItem(title: "Theme (\(activeTheme.displayName))", action: nil, keyEquivalent: "")
+        let themeSubmenu = NSMenu()
+        for theme in AppTheme.allCases {
+            let item = NSMenuItem(
+                title: theme.displayName,
+                action: #selector(handleThemeChoice(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = theme.rawValue
+            item.state = (theme == activeTheme) ? .on : .off
+            themeSubmenu.addItem(item)
+        }
+        themeSubmenuItem.submenu = themeSubmenu
+        menu.addItem(themeSubmenuItem)
 
         // Hotkey submenu
         let hotKeySubmenuItem = NSMenuItem(title: "Global Hotkey", action: nil, keyEquivalent: "")
@@ -136,6 +161,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleOpenAISettings() {
         onOpenAISettings()
+    }
+
+    @objc private func handleThemeChoice(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let theme = AppTheme(rawValue: raw) else {
+            return
+        }
+        onSelectTheme(theme)
     }
 
     @objc private func handleHotKeyChoice(_ sender: NSMenuItem) {

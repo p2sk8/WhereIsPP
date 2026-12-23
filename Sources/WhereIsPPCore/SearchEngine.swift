@@ -23,7 +23,7 @@ public struct SearchEngine: Sendable {
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
-            return commandActions.map { .command($0) }
+            return expandCommandResults(commandActions, rawQuery: query)
         }
 
         var results: [SearchResult] = []
@@ -53,7 +53,7 @@ public struct SearchEngine: Sendable {
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
-            return commandActions.map { .command($0) }
+            return expandCommandResults(commandActions, rawQuery: query)
         }
 
         let dictQuery = DictionaryLookup.parseQuery(trimmed)
@@ -84,6 +84,17 @@ public struct SearchEngine: Sendable {
             merged.append(.dictionary(dictionaryEntry))
         }
         return merged
+    }
+
+    private func expandCommandResults(_ actions: [SlashCommandAction], rawQuery: String) -> [SearchResult] {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Expand `/theme` or `/theme <filter>` directly into interactive theme rows
+        if actions.count == 1,
+           actions[0].definition.kind == .theme,
+           (trimmed == "/theme" || trimmed.hasPrefix("/theme ")) {
+            return AppTheme.matching(actions[0].argument).map { .themeOption($0) }
+        }
+        return actions.map { .command($0) }
     }
 
     private func recentApps(apps: [AppItem], usage: [String: AppUsageRecord]) -> [SearchResult] {

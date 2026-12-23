@@ -5,6 +5,7 @@ import WhereIsPPCore
 struct LauncherTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    let palette: ThemePalette
     let focusTrigger: Int
 
     func makeCoordinator() -> Coordinator {
@@ -17,20 +18,17 @@ struct LauncherTextField: NSViewRepresentable {
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = NSFont.systemFont(ofSize: 20, weight: .regular)
-        field.textColor = .labelColor
-        field.placeholderString = placeholder
         field.lineBreakMode = .byTruncatingTail
         field.usesSingleLineMode = true
         field.cell?.sendsActionOnEndEditing = false
         field.delegate = context.coordinator
+        applyStyle(to: field)
         return field
     }
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
-        if nsView.placeholderString != placeholder {
-            nsView.placeholderString = placeholder
-        }
+        applyStyle(to: nsView)
+
         if nsView.stringValue != text {
             nsView.stringValue = text
             if let editor = nsView.currentEditor() {
@@ -41,10 +39,30 @@ struct LauncherTextField: NSViewRepresentable {
             context.coordinator.lastFocusTrigger = focusTrigger
             DispatchQueue.main.async {
                 nsView.window?.makeFirstResponder(nsView)
-                if let editor = nsView.currentEditor() {
+                if let editor = nsView.currentEditor() as? NSTextView {
+                    editor.insertionPointColor = palette.inputCursorNSColor
                     editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
                 }
             }
+        }
+    }
+
+    private func applyStyle(to field: NSTextField) {
+        let font: NSFont = palette.usesMonospaceInput
+            ? NSFont.monospacedSystemFont(ofSize: 18, weight: .regular)
+            : NSFont.systemFont(ofSize: 20, weight: .regular)
+
+        field.font = font
+        field.textColor = palette.inputTextNSColor
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [
+                .foregroundColor: palette.inputPlaceholderNSColor,
+                .font: font
+            ]
+        )
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.insertionPointColor = palette.inputCursorNSColor
         }
     }
 
@@ -78,36 +96,50 @@ struct LauncherView: View {
     @Bindable var viewModel: LauncherViewModel
     let focusTrigger: Int
 
+    private var palette: ThemePalette {
+        viewModel.themeStore.palette
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             searchBar
 
             if viewModel.isInAIMode {
-                Divider().opacity(0.4)
+                themeDivider
                 aiChatView
-                Divider().opacity(0.4)
+                themeDivider
                 footerBar
             } else if let expanded = viewModel.expandedDictionary {
-                Divider().opacity(0.4)
+                themeDivider
                 expandedDictionaryView(expanded)
-                Divider().opacity(0.4)
+                themeDivider
                 footerBar
             } else if !viewModel.results.isEmpty {
-                Divider().opacity(0.4)
+                themeDivider
                 resultsList
-                Divider().opacity(0.4)
+                themeDivider
                 footerBar
             }
         }
         .frame(width: LauncherPanel.panelWidth)
         .background(
-            VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
+            ZStack {
+                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
+                palette.backgroundOverlay
+            }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: palette.cornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+            RoundedRectangle(cornerRadius: palette.cornerRadius, style: .continuous)
+                .strokeBorder(palette.borderColor, lineWidth: 1)
         )
+        .preferredColorScheme(palette.colorScheme)
+    }
+
+    private var themeDivider: some View {
+        Rectangle()
+            .fill(palette.dividerColor)
+            .frame(height: 1)
     }
 
     // MARK: - Search / Prompt Bar
@@ -117,11 +149,15 @@ struct LauncherView: View {
             if viewModel.isInAIMode {
                 Image(systemName: "sparkles")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(palette.aiAccent)
+            } else if palette.theme == .retroTerminal {
+                Text(">_")
+                    .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    .foregroundStyle(palette.accent)
             } else {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryText)
             }
 
             LauncherTextField(
@@ -130,18 +166,20 @@ struct LauncherView: View {
                     ? (viewModel.aiMessages.isEmpty
                         ? "Ask \(viewModel.activeAIProviderName) anything…"
                         : "Ask a follow-up…")
-                    : "Search apps, calculate, define, or /ai…",
+                    : "Search apps, calculate, define, or /theme…",
+                palette: palette,
                 focusTrigger: focusTrigger
             )
             .frame(height: 28)
 
             if let toast = viewModel.toastMessage {
                 Text(toast)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.22), in: Capsule())
+                    .background(palette.selectionFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(palette.selectionBorder, lineWidth: 1))
                     .transition(.opacity)
             } else if viewModel.isStreamingAI {
                 Button {
@@ -152,12 +190,12 @@ struct LauncherView: View {
                             .controlSize(.small)
                             .scaleEffect(0.75)
                         Text("Stop")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
+                    .background(palette.pillBackground, in: Capsule())
                 }
                 .buttonStyle(.plain)
             } else if !viewModel.query.isEmpty {
@@ -166,7 +204,7 @@ struct LauncherView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryText)
                 }
                 .buttonStyle(.plain)
             }
@@ -216,6 +254,10 @@ struct LauncherView: View {
             if index == 0 { return true }
             if case .command = viewModel.results[index - 1] { return false }
             return true
+        case .themeOption:
+            if index == 0 { return true }
+            if case .themeOption = viewModel.results[index - 1] { return false }
+            return true
         case .calculator:
             return false
         case .app:
@@ -233,6 +275,7 @@ struct LauncherView: View {
         let title: String = {
             switch item {
             case .command: return "Commands"
+            case .themeOption: return "Themes"
             case .calculator: return "Calculator"
             case .app: return viewModel.isShowingRecentApps ? "Recent" : "Applications"
             case .dictionary: return "Dictionary"
@@ -240,8 +283,8 @@ struct LauncherView: View {
         }()
 
         return Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 10.5, weight: .semibold, design: palette.fontDesign))
+            .foregroundStyle(palette.tertiaryText)
             .textCase(.uppercase)
             .padding(.horizontal, 10)
             .padding(.top, 6)
@@ -253,6 +296,8 @@ struct LauncherView: View {
         switch item {
         case .command(let action):
             commandRow(action, isSelected: isSelected)
+        case .themeOption(let theme):
+            themeRow(theme, isSelected: isSelected)
         case .calculator(let math):
             calculatorRow(math, isSelected: isSelected)
         case .app(let app, _):
@@ -266,10 +311,10 @@ struct LauncherView: View {
         HStack(spacing: 12) {
             Image(systemName: action.definition.symbolName)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
                 .frame(width: 28, height: 28)
                 .background(
-                    Color.primary.opacity(0.07),
+                    palette.pillBackground,
                     in: RoundedRectangle(cornerRadius: 7, style: .continuous)
                 )
 
@@ -277,29 +322,74 @@ struct LauncherView: View {
                 HStack(spacing: 6) {
                     Text(action.definition.trigger)
                         .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(palette.primaryText)
 
                     if action.definition.kind == .ai || action.definition.kind == .chat {
                         Text(viewModel.activeAIProviderName)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 10, weight: .semibold, design: palette.fontDesign))
+                            .foregroundStyle(palette.secondaryText)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
+                            .background(palette.pillBackground, in: Capsule())
                     }
                 }
 
                 Text(commandSubtitle(for: action))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
             }
 
             Spacer(minLength: 8)
 
             Text(commandBadge(for: action))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                .foregroundStyle(palette.secondaryText)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(selectionBackground(isSelected: isSelected))
+    }
+
+    private func themeRow(_ theme: AppTheme, isSelected: Bool) -> some View {
+        let preview = ThemePalette.palette(for: theme)
+        let isActive = viewModel.themeStore.selectedTheme == theme
+
+        return HStack(spacing: 12) {
+            HStack(spacing: 3) {
+                ForEach(Array(preview.swatches.prefix(3).enumerated()), id: \.offset) { _, swatch in
+                    Circle()
+                        .fill(swatch)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.6))
+                }
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 8)
+            .background(palette.pillBackground, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(theme.displayName)
+                    .font(.system(size: 14, weight: .semibold, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
+
+                Text(theme.subtitle)
+                    .font(.system(size: 12, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if isActive {
+                Label("Active", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold, design: palette.fontDesign))
+                    .foregroundStyle(palette.accent)
+            } else {
+                Text("⏎ Apply")
+                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -327,23 +417,23 @@ struct LauncherView: View {
         HStack(spacing: 12) {
             Image(systemName: "equal.circle.fill")
                 .font(.system(size: 22))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isSelected ? palette.calculatorAccent : palette.secondaryText)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(math.expression)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .regular, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
                 Text("Calculator")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 10, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.tertiaryText)
             }
 
             Spacer(minLength: 12)
 
             Text(math.formattedValue)
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary)
+                .font(.system(size: 24, weight: .semibold, design: palette.theme == .retroTerminal ? .monospaced : .rounded))
+                .foregroundStyle(palette.theme == .nativeGlass ? palette.primaryText : palette.calculatorAccent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
@@ -361,14 +451,14 @@ struct LauncherView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.name)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 14, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
                     .lineLimit(1)
 
                 if let parentHint = appParentHint(for: app.path) {
                     Text(parentHint)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 11, design: palette.fontDesign))
+                        .foregroundStyle(palette.tertiaryText)
                         .lineLimit(1)
                 }
             }
@@ -378,7 +468,7 @@ struct LauncherView: View {
             if index < 9 {
                 Text("⌘\(index + 1)")
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary.opacity(isSelected ? 0.9 : 0.55))
+                    .foregroundStyle(isSelected ? palette.accent : palette.tertiaryText)
             }
         }
         .padding(.horizontal, 10)
@@ -397,26 +487,26 @@ struct LauncherView: View {
         HStack(alignment: .top, spacing: 11) {
             Image(systemName: "book.closed.fill")
                 .font(.system(size: 18))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
                 .frame(width: 28, height: 28)
                 .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(entry.word)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 14, weight: .semibold, design: palette.fontDesign))
+                        .foregroundStyle(palette.primaryText)
 
                     if let phonetic = entry.phonetic {
                         Text(phonetic)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12, design: palette.fontDesign))
+                            .foregroundStyle(palette.secondaryText)
                     }
                 }
 
                 Text(entry.summary)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -425,7 +515,7 @@ struct LauncherView: View {
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(palette.tertiaryText)
                 .padding(.top, 6)
         }
         .padding(.horizontal, 10)
@@ -445,24 +535,24 @@ struct LauncherView: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 11, weight: .semibold))
                         Text("Back")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .medium, design: palette.fontDesign))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryText)
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
 
                 Text("\(viewModel.activeAIProviderName) · \(viewModel.aiSettings.model(for: viewModel.aiSettings.selectedProvider))")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
 
                 Button {
                     viewModel.openAISettingsFromPanel()
                 } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryText)
                 }
                 .buttonStyle(.plain)
                 .help("AI Settings")
@@ -470,7 +560,7 @@ struct LauncherView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
 
-            Divider().opacity(0.25)
+            themeDivider.opacity(0.6)
 
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: true) {
@@ -479,10 +569,10 @@ struct LauncherView: View {
                             VStack(spacing: 6) {
                                 Image(systemName: "sparkles")
                                     .font(.system(size: 24))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(palette.aiAccent)
                                 Text("Type a message above and press ⏎")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.secondary)
+                                    .font(.system(size: 13, design: palette.fontDesign))
+                                    .foregroundStyle(palette.secondaryText)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.top, 90)
@@ -496,8 +586,8 @@ struct LauncherView: View {
                         if let errorText = viewModel.aiError {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(errorText, systemImage: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(.red)
+                                    .font(.system(size: 12.5, design: palette.fontDesign))
+                                    .foregroundStyle(palette.errorColor)
                                     .textSelection(.enabled)
 
                                 Button("Open AI Settings") {
@@ -509,8 +599,8 @@ struct LauncherView: View {
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                Color.red.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                palette.errorColor.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
                             )
                             .id("ai-error")
                         }
@@ -536,8 +626,8 @@ struct LauncherView: View {
     private func aiMessageBubble(_ message: AIMessage) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(message.role == .user ? "You" : viewModel.activeAIProviderName)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(message.role == .user ? Color.secondary : Color.accentColor)
+                .font(.system(size: 10.5, weight: .semibold, design: palette.fontDesign))
+                .foregroundStyle(message.role == .user ? palette.secondaryText : palette.aiAccent)
                 .textCase(.uppercase)
 
             if message.content.isEmpty && viewModel.isStreamingAI {
@@ -546,13 +636,13 @@ struct LauncherView: View {
                         .controlSize(.small)
                         .scaleEffect(0.7)
                     Text("Thinking…")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13, design: palette.fontDesign))
+                        .foregroundStyle(palette.secondaryText)
                 }
             } else {
                 Text(localizedMarkdown(message.content))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.primary.opacity(0.95))
+                    .font(.system(size: 13.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
                     .lineSpacing(3.5)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,8 +651,8 @@ struct LauncherView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(message.role == .user ? Color.primary.opacity(0.06) : Color.accentColor.opacity(0.09))
+            RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
+                .fill(message.role == .user ? palette.userBubbleFill : palette.assistantBubbleFill)
         )
     }
 
@@ -583,18 +673,18 @@ struct LauncherView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryText)
                 }
                 .buttonStyle(.plain)
 
                 Text(entry.word)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 20, weight: .bold, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
 
                 if let phonetic = entry.phonetic {
                     Text(phonetic)
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 14, design: palette.fontDesign))
+                        .foregroundStyle(palette.secondaryText)
                 }
 
                 Spacer()
@@ -605,8 +695,8 @@ struct LauncherView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 Text(entry.fullDefinition)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.primary.opacity(0.92))
+                    .font(.system(size: 13.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText.opacity(0.94))
                     .lineSpacing(4)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -622,8 +712,8 @@ struct LauncherView: View {
     private var footerBar: some View {
         HStack(spacing: 14) {
             Text("WhereIsPP")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                .foregroundStyle(palette.tertiaryText)
 
             Spacer()
 
@@ -641,6 +731,9 @@ struct LauncherView: View {
                 case .command(let action):
                     keyHint("⏎", action.argument.isEmpty && action.isAutocompleteOnly ? "Complete" : "Run")
                     keyHint("Esc", "Close")
+                case .themeOption:
+                    keyHint("⏎", "Apply Theme")
+                    keyHint("Esc", "Close")
                 case .calculator:
                     keyHint("⏎", "Copy")
                     keyHint("Esc", "Close")
@@ -657,25 +750,32 @@ struct LauncherView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 34)
-        .background(Color.primary.opacity(0.03))
+        .background(palette.footerBackground)
     }
 
     private func keyHint(_ keys: String, _ label: String) -> some View {
         HStack(spacing: 4) {
             Text(keys)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 10, weight: .semibold, design: palette.theme == .retroTerminal ? .monospaced : .rounded))
+                .foregroundStyle(palette.secondaryText)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .background(
+                    palette.pillBackground,
+                    in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                )
             Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11, design: palette.fontDesign))
+                .foregroundStyle(palette.secondaryText)
         }
     }
 
     private func selectionBackground(isSelected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(isSelected ? Color.accentColor.opacity(0.22) : Color.clear)
+        RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
+            .fill(isSelected ? palette.selectionFill : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
+                    .strokeBorder(isSelected ? palette.selectionBorder : Color.clear, lineWidth: 1)
+            )
     }
 }

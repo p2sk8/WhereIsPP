@@ -5,7 +5,8 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let aiSettings = AISettings()
-    private lazy var viewModel = LauncherViewModel(aiSettings: aiSettings)
+    private let themeStore = ThemeStore()
+    private lazy var viewModel = LauncherViewModel(aiSettings: aiSettings, themeStore: themeStore)
     private lazy var aiSettingsWindowController = AISettingsWindowController(settings: aiSettings)
     private var panel: LauncherPanel!
     private var hotKeyManager: GlobalHotKeyManager!
@@ -94,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onOpenAISettings: { [weak self] in
                 self?.aiSettingsWindowController.show()
             },
+            onSelectTheme: { [weak self] theme in
+                self?.themeStore.selectedTheme = theme
+            },
             onSelectHotKey: { [weak self] option in
                 self?.hotKeyManager.select(option: option)
             },
@@ -107,6 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             hotKeyStateProvider: { [weak self] in
                 guard let manager = self?.hotKeyManager else { return (.commandSpace, false) }
                 return (manager.currentOption, manager.isRegistered)
+            },
+            themeProvider: { [weak self] in
+                self?.themeStore.selectedTheme ?? .nativeGlass
             },
             appCountProvider: { [weak self] in
                 self?.viewModel.indexedAppCount ?? 0

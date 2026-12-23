@@ -7,7 +7,7 @@ struct SlashCommandTests {
     func bareSlashListsAll() {
         let actions = SlashCommandParser.parse("/")
         #expect(actions?.count == SlashCommandDefinition.all.count)
-        #expect(actions?.map(\.definition.trigger) == ["/ai", "/chat", "/settings"])
+        #expect(actions?.map(\.definition.trigger) == ["/ai", "/chat", "/theme", "/settings"])
     }
 
     @Test("Prefix filters commands cleanly")
@@ -42,5 +42,14 @@ struct SlashCommandTests {
         #expect(SlashCommandParser.parse("Safari") == nil)
         #expect(SlashCommandParser.parse("2 + 2") == nil)
         #expect(SlashCommandParser.parse("") == nil)
+    }
+
+    @Test("Theme matching filters presets by name and keyword")
+    func themeMatching() {
+        #expect(AppTheme.matching("").count == 3)
+        #expect(AppTheme.matching("mocha") == [.catppuccinMocha])
+        #expect(AppTheme.matching("retro") == [.retroTerminal])
+        #expect(AppTheme.matching("green") == [.retroTerminal])
+        #expect(AppTheme.matching("glass") == [.nativeGlass])
     }
 }

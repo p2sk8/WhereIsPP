@@ -3,6 +3,7 @@ import Foundation
 public enum SlashCommandKind: String, CaseIterable, Hashable, Sendable {
     case ai
     case chat
+    case theme
     case settings
 }
 
@@ -47,6 +48,14 @@ public struct SlashCommandDefinition: Identifiable, Hashable, Sendable {
             subtitle: "Start an interactive AI chat session",
             symbolName: "bubble.left.and.bubble.right.fill",
             kind: .chat,
+            expectsArgument: false
+        ),
+        SlashCommandDefinition(
+            trigger: "/theme",
+            title: "/theme",
+            subtitle: "Switch appearance (Native Glass, Catppuccin Mocha, Retro Terminal)",
+            symbolName: "paintpalette.fill",
+            kind: .theme,
             expectsArgument: false
         ),
         SlashCommandDefinition(

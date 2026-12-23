@@ -65,6 +65,7 @@ public struct DictionaryEntry: Identifiable, Hashable, Sendable {
 
 public enum SearchResult: Identifiable, Hashable, Sendable {
     case command(SlashCommandAction)
+    case themeOption(AppTheme)
     case calculator(MathResult)
     case app(AppItem, score: Int)
     case dictionary(DictionaryEntry)
@@ -73,6 +74,8 @@ public enum SearchResult: Identifiable, Hashable, Sendable {
         switch self {
         case .command(let action):
             return action.id
+        case .themeOption(let theme):
+            return "theme:\(theme.rawValue)"
         case .calculator(let result):
             return result.id
         case .app(let app, _):
