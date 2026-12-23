@@ -4,6 +4,7 @@ public enum SlashCommandKind: String, CaseIterable, Hashable, Sendable {
     case ai
     case chat
     case theme
+    case usage
     case settings
 }
 
@@ -56,6 +57,14 @@ public struct SlashCommandDefinition: Identifiable, Hashable, Sendable {
             subtitle: "Switch appearance theme live",
             symbolName: "paintpalette.fill",
             kind: .theme,
+            expectsArgument: false
+        ),
+        SlashCommandDefinition(
+            trigger: "/usage",
+            title: "/usage",
+            subtitle: "See Claude and Antigravity usage limits",
+            symbolName: "gauge.with.dots.needle.33percent",
+            kind: .usage,
             expectsArgument: false
         ),
         SlashCommandDefinition(

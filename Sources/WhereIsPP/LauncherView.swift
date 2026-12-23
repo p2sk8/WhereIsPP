@@ -328,6 +328,10 @@ struct LauncherView: View {
             if index == 0 { return true }
             if case .themeOption = viewModel.results[index - 1] { return false }
             return true
+        case .agentUsage:
+            if index == 0 { return true }
+            if case .agentUsage = viewModel.results[index - 1] { return false }
+            return true
         case .calculator:
             return false
         case .app:
@@ -350,6 +354,7 @@ struct LauncherView: View {
             switch item {
             case .command: return "Commands"
             case .themeOption: return "Themes"
+            case .agentUsage: return "AI usage"
             case .calculator: return "Calculator"
             case .app: return viewModel.isShowingRecentApps ? "Recent" : "Applications"
             case .setting: return "System Settings"
@@ -373,6 +378,8 @@ struct LauncherView: View {
             commandRow(action, isSelected: isSelected)
         case .themeOption(let theme):
             themeRow(theme, isSelected: isSelected)
+        case .agentUsage(let limit):
+            agentUsageRow(limit, isSelected: isSelected)
         case .calculator(let math):
             calculatorRow(math, isSelected: isSelected)
         case .app(let app, _):
@@ -471,6 +478,71 @@ struct LauncherView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(selectionBackground(isSelected: isSelected))
+    }
+
+    private func agentUsageRow(_ limit: AgentUsageLimit, isSelected: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "gauge.with.dots.needle.33percent")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isSelected ? palette.accent : palette.secondaryText)
+                .frame(width: 28, height: 28)
+                .background(
+                    palette.pillBackground,
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(limit.title)
+                        .font(.system(size: 14, weight: .semibold, design: palette.fontDesign))
+                        .foregroundStyle(palette.primaryText)
+
+                    if let limitName = limit.limitName {
+                        Text(limitName)
+                            .font(.system(size: 10, weight: .semibold, design: palette.fontDesign))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(palette.pillBackground, in: Capsule())
+                    }
+                }
+
+                Text(limit.detail())
+                    .font(.system(size: 12, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+            }
+            .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            ZStack(alignment: .leading) {
+                Capsule().fill(palette.pillBackground)
+                if let percent = limit.percent {
+                    Capsule()
+                        .fill(agentUsageColor(limit.level))
+                        .frame(width: 130 * CGFloat(percent) / 100)
+                }
+            }
+            .frame(width: 130, height: 6)
+
+            Text(limit.percentText)
+                .font(.system(size: 14, weight: .semibold, design: palette.fontDesign))
+                .monospacedDigit()
+                .foregroundStyle(palette.primaryText)
+                .frame(width: 44, alignment: .trailing)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(selectionBackground(isSelected: isSelected))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func agentUsageColor(_ level: AgentUsageLimit.Level) -> Color {
+        switch level {
+        case .normal: return .green
+        case .warning: return .yellow
+        case .critical: return .red
+        }
     }
 
     private func commandSubtitle(for action: SlashCommandAction) -> String {
@@ -828,6 +900,14 @@ struct LauncherView: View {
                 .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
                 .foregroundStyle(palette.tertiaryText)
 
+            if let summary = viewModel.agentUsageSummary {
+                Text(summary)
+                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.secondaryText)
+                    .help("AI usage. Type /usage for details")
+            }
+
             Spacer()
 
             if viewModel.isInAIMode {
@@ -846,6 +926,9 @@ struct LauncherView: View {
                     keyHint("Esc", "Close")
                 case .themeOption:
                     keyHint("⏎", "Apply Theme")
+                    keyHint("Esc", "Close")
+                case .agentUsage(let limit):
+                    keyHint("⏎", limit.limitName == nil ? "Open App" : "Copy")
                     keyHint("Esc", "Close")
                 case .calculator:
                     keyHint("⏎", "Copy")

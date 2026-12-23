@@ -21,6 +21,7 @@ final class LauncherViewModel {
     var toastMessage: String?
     var isIndexing: Bool = false
     var indexedAppCount: Int = 0
+    var agentUsage: [AgentUsageLimit] = []
 
     // AI / Chat state
     var isInAIMode: Bool = false
@@ -41,6 +42,7 @@ final class LauncherViewModel {
 
     @ObservationIgnored private let indexer = AppIndexer()
     @ObservationIgnored private let usageStore = UsageStore()
+    @ObservationIgnored private let agentUsageReader = AgentUsageReader()
     @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxRecentApps: 5)
     @ObservationIgnored private let dictionaryProvider = SystemDictionaryProvider()
     @ObservationIgnored private let aiClient = AIClient()
@@ -86,6 +88,7 @@ final class LauncherViewModel {
         toastMessage = nil
         currentMascotPose = MascotPose.randomNext(excluding: currentMascotPose)
         isPanelVisible = true
+        agentUsage = agentUsageReader.load()
         query = ""
         scheduleSearch()
     }
@@ -97,6 +100,10 @@ final class LauncherViewModel {
     var selectedResult: SearchResult? {
         guard results.indices.contains(selectedIndex) else { return nil }
         return results[selectedIndex]
+    }
+
+    var agentUsageSummary: String? {
+        AgentUsageReader.summary(agentUsage)
     }
 
     var isShowingRecentApps: Bool {
@@ -123,6 +130,7 @@ final class LauncherViewModel {
         var contentHeight: CGFloat = 12
         var hasCommands = false
         var hasThemes = false
+        var hasAgentUsage = false
         var hasCalc = false
         var hasApps = false
         var hasSettings = false
@@ -139,6 +147,12 @@ final class LauncherViewModel {
             case .themeOption:
                 if !hasThemes {
                     hasThemes = true
+                    contentHeight += 24
+                }
+                contentHeight += 50
+            case .agentUsage:
+                if !hasAgentUsage {
+                    hasAgentUsage = true
                     contentHeight += 24
                 }
                 contentHeight += 50
@@ -184,7 +198,12 @@ final class LauncherViewModel {
         dictionaryTask?.cancel()
 
         let currentQuery = query
-        let instant = searchEngine.instantResults(query: currentQuery, apps: apps, usage: usage)
+        if currentQuery.lowercased().contains("/usage") {
+            agentUsage = agentUsageReader.load()
+        }
+        let instant = searchEngine.instantResults(
+            query: currentQuery, apps: apps, usage: usage, agentUsage: agentUsage
+        )
         results = instant
         clampSelection()
         onPreferredHeightChange?(preferredHeight)
@@ -285,6 +304,13 @@ final class LauncherViewModel {
         case .themeOption(let theme):
             selectTheme(theme)
 
+        case .agentUsage(let limit):
+            if limit.limitName == nil {
+                openUsageCompanionApp()
+            } else {
+                copyToClipboard(limit.copyText(), label: "Copied usage")
+            }
+
         case .calculator(let math):
             let text = alternate ? math.formattedValue : math.rawValue
             copyToClipboard(text, label: "Copied \(text)", dismissAfter: true)
@@ -339,6 +365,9 @@ final class LauncherViewModel {
 
         case .theme:
             query = "/theme "
+
+        case .usage:
+            query = "/usage"
 
         case .settings:
             onRequestHide?()
@@ -477,6 +506,8 @@ final class LauncherViewModel {
             copyToClipboard(action.definition.trigger, label: "Copied command")
         case .themeOption(let theme):
             copyToClipboard(theme.displayName, label: "Copied theme name")
+        case .agentUsage(let limit):
+            copyToClipboard(limit.copyText(), label: "Copied usage")
         case .calculator(let math):
             copyToClipboard(math.rawValue, label: "Copied \(math.rawValue)")
         case .dictionary(let entry):
@@ -501,6 +532,18 @@ final class LauncherViewModel {
         } else {
             onRequestHide?()
         }
+    }
+
+    private func openUsageCompanionApp() {
+        guard let url = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: AgentUsageReader.companionBundleIdentifier
+        ) else {
+            toastMessage = "Punpun Me Token not found"
+            scheduleToastClear()
+            return
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in }
+        onRequestHide?()
     }
 
     private func openInDictionaryApp(_ word: String) {

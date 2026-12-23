@@ -16,6 +16,7 @@ public struct SearchEngine: Sendable {
         query: String,
         apps: [AppItem],
         usage: [String: AppUsageRecord],
+        agentUsage: [AgentUsageLimit] = [],
         now: Date = Date()
     ) -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,7 +26,7 @@ public struct SearchEngine: Sendable {
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
-            return expandCommandResults(commandActions, rawQuery: query)
+            return expandCommandResults(commandActions, rawQuery: query, agentUsage: agentUsage)
         }
 
         var results: [SearchResult] = []
@@ -72,7 +73,7 @@ public struct SearchEngine: Sendable {
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
-            return expandCommandResults(commandActions, rawQuery: query)
+            return expandCommandResults(commandActions, rawQuery: query, agentUsage: [])
         }
 
         let dictQuery = DictionaryLookup.parseQuery(trimmed)
@@ -105,13 +106,21 @@ public struct SearchEngine: Sendable {
         return merged
     }
 
-    private func expandCommandResults(_ actions: [SlashCommandAction], rawQuery: String) -> [SearchResult] {
+    private func expandCommandResults(
+        _ actions: [SlashCommandAction],
+        rawQuery: String,
+        agentUsage: [AgentUsageLimit]
+    ) -> [SearchResult] {
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // Expand `/theme` or `/theme <filter>` directly into interactive theme rows
         if actions.count == 1,
            actions[0].definition.kind == .theme,
            (trimmed == "/theme" || trimmed.hasPrefix("/theme ")) {
             return AppTheme.matching(actions[0].argument).map { .themeOption($0) }
+        }
+        // Expand `/usage` into one row per limit
+        if trimmed == "/usage", !agentUsage.isEmpty {
+            return agentUsage.map { .agentUsage($0) }
         }
         return actions.map { .command($0) }
     }
