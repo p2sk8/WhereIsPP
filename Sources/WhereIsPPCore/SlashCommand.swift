@@ -3,6 +3,8 @@ import Foundation
 public enum SlashCommandKind: String, CaseIterable, Hashable, Sendable {
     case ai
     case chat
+    case vocab
+    case learn
     case theme
     case usage
     case settings
@@ -50,6 +52,22 @@ public struct SlashCommandDefinition: Identifiable, Hashable, Sendable {
             symbolName: "bubble.left.and.bubble.right.fill",
             kind: .chat,
             expectsArgument: false
+        ),
+        SlashCommandDefinition(
+            trigger: "/vocab",
+            title: "/vocab",
+            subtitle: "Look up word info or review progress in In My Life",
+            symbolName: "character.book.closed.fill",
+            kind: .vocab,
+            expectsArgument: false
+        ),
+        SlashCommandDefinition(
+            trigger: "/learn",
+            title: "/learn",
+            subtitle: "Add a word to Learning in In My Life",
+            symbolName: "plus.circle.fill",
+            kind: .learn,
+            expectsArgument: true
         ),
         SlashCommandDefinition(
             trigger: "/theme",

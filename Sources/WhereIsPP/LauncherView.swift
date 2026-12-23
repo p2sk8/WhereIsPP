@@ -176,6 +176,11 @@ struct LauncherView: View {
                 aiChatView
                 themeDivider
                 footerBar
+            } else if viewModel.isInVocabMode {
+                themeDivider
+                vocabModeView
+                themeDivider
+                footerBar
             } else if let expanded = viewModel.expandedDictionary {
                 themeDivider
                 expandedDictionaryView(expanded)
@@ -220,6 +225,10 @@ struct LauncherView: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(palette.aiAccent)
+            } else if viewModel.isInVocabMode {
+                Image(systemName: "character.book.closed.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(palette.accent)
             } else if palette.theme == .retroTerminal {
                 Text(">_")
                     .font(.system(size: 16, weight: .bold, design: .monospaced))
@@ -236,7 +245,9 @@ struct LauncherView: View {
                     ? (viewModel.aiMessages.isEmpty
                         ? "Ask \(viewModel.activeAIProviderName) anything…"
                         : "Ask a follow-up…")
-                    : "Search apps, files, settings, math, or /…",
+                    : viewModel.isInVocabMode
+                        ? "Search another word in In My Life…"
+                        : "Search apps, files, settings, math, or /…",
                 palette: palette,
                 focusTrigger: focusTrigger
             )
@@ -422,6 +433,13 @@ struct LauncherView: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(palette.pillBackground, in: Capsule())
+                    } else if action.definition.kind == .vocab || action.definition.kind == .learn {
+                        Text("In My Life")
+                            .font(.system(size: 10, weight: .semibold, design: palette.fontDesign))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(palette.pillBackground, in: Capsule())
                     }
                 }
 
@@ -554,14 +572,25 @@ struct LauncherView: View {
 
     private func commandSubtitle(for action: SlashCommandAction) -> String {
         if !action.argument.isEmpty {
-            return "Ask \(viewModel.activeAIProviderName): \"\(action.argument)\""
+            switch action.definition.kind {
+            case .learn:
+                return "Save \"\(action.argument)\" to Learning in In My Life"
+            case .vocab:
+                return "Look up \"\(action.argument)\" in In My Life"
+            default:
+                return "Ask \(viewModel.activeAIProviderName): \"\(action.argument)\""
+            }
         }
         return action.definition.subtitle
     }
 
     private func commandBadge(for action: SlashCommandAction) -> String {
         if !action.argument.isEmpty {
-            return "⏎ Send"
+            switch action.definition.kind {
+            case .learn: return "⏎ Save"
+            case .vocab: return "⏎ Search"
+            default: return "⏎ Send"
+            }
         }
         if action.isAutocompleteOnly {
             return "Tab"
@@ -888,6 +917,282 @@ struct LauncherView: View {
         )) ?? AttributedString(text)
     }
 
+    // MARK: - In My Life Vocabulary View
+
+    private var vocabModeView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    viewModel.exitVocabMode()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 12, weight: .medium, design: palette.fontDesign))
+                    }
+                    .foregroundStyle(palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text("In My Life · Vocabulary")
+                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+
+                Button {
+                    viewModel.openInMyLifeSettingsFromPanel()
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help("In My Life Settings")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+
+            themeDivider.opacity(0.6)
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if viewModel.vocabLoading {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Loading from In My Life…")
+                                .font(.system(size: 13, design: palette.fontDesign))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 110)
+                    } else if let errorText = viewModel.vocabError {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(errorText, systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12.5, design: palette.fontDesign))
+                                .foregroundStyle(palette.errorColor)
+                                .textSelection(.enabled)
+
+                            Button("Open In My Life Settings") {
+                                viewModel.openInMyLifeSettingsFromPanel()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            palette.errorColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
+                        )
+                    } else if let status = viewModel.vocabReviewStatus {
+                        vocabReviewStatusCard(status)
+                    } else if viewModel.vocabWords.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("No words matched \"\(viewModel.vocabLastQuery)\" in In My Life.")
+                                .font(.system(size: 13, design: palette.fontDesign))
+                                .foregroundStyle(palette.secondaryText)
+
+                            if !viewModel.vocabLastQuery.isEmpty {
+                                Button("Add \"\(viewModel.vocabLastQuery)\" to Learning") {
+                                    viewModel.saveWordToInMyLife(word: viewModel.vocabLastQuery, status: .learning)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 95)
+                    } else {
+                        ForEach(viewModel.vocabWords) { word in
+                            vocabWordCard(word)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+        .frame(height: 370)
+    }
+
+    private func vocabReviewStatusCard(_ status: VocabReviewStatus) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                vocabStatPill(label: "Due Now", value: "\(status.dueNow)", highlight: status.dueNow > 0)
+                vocabStatPill(label: "Learning", value: "\(status.learning)", highlight: false)
+                vocabStatPill(label: "Later", value: "\(status.later)", highlight: false)
+                vocabStatPill(label: "Known", value: "\(status.known)", highlight: false)
+            }
+
+            if !status.dueWords.isEmpty {
+                Text("Due for review (click to inspect)")
+                    .font(.system(size: 11, weight: .semibold, design: palette.fontDesign))
+                    .foregroundStyle(palette.tertiaryText)
+                    .textCase(.uppercase)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 6)], alignment: .leading, spacing: 6) {
+                    ForEach(status.dueWords, id: \.self) { dueWord in
+                        Button {
+                            viewModel.runVocabLookup(dueWord)
+                        } label: {
+                            Text(dueWord)
+                                .font(.system(size: 12.5, weight: .medium, design: palette.fontDesign))
+                                .foregroundStyle(palette.primaryText)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(palette.pillBackground, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                Text("All caught up — no words due right now.")
+                    .font(.system(size: 13, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+            }
+        }
+    }
+
+    private func vocabStatPill(label: String, value: String, highlight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 18, weight: .bold, design: palette.fontDesign))
+                .monospacedDigit()
+                .foregroundStyle(highlight ? palette.accent : palette.primaryText)
+            Text(label)
+                .font(.system(size: 10.5, weight: .medium, design: palette.fontDesign))
+                .foregroundStyle(palette.secondaryText)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            highlight ? palette.selectionFill : palette.pillBackground,
+            in: RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
+        )
+    }
+
+    private func vocabWordCard(_ word: VocabWord) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(word.word)
+                    .font(.system(size: 16, weight: .bold, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
+
+                Text(word.status.displayName)
+                    .font(.system(size: 10.5, weight: .semibold, design: palette.fontDesign))
+                    .foregroundStyle(vocabStatusColor(word.status))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(vocabStatusColor(word.status).opacity(0.16), in: Capsule())
+
+                if let rank = word.rank {
+                    Text("#\(rank)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.tertiaryText)
+                }
+
+                Spacer()
+
+                if word.percentToKnown > 0 || word.status == .learning || word.status == .known {
+                    HStack(spacing: 6) {
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(palette.pillBackground)
+                            Capsule()
+                                .fill(Color.blue)
+                                .frame(width: 58 * CGFloat(min(max(word.percentToKnown, 0), 100)) / 100.0)
+                        }
+                        .frame(width: 58, height: 5)
+
+                        Text("\(word.percentToKnown)%")
+                            .font(.system(size: 11, weight: .semibold, design: palette.fontDesign))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+            }
+
+            if !word.meaning.isEmpty {
+                Text(word.meaning)
+                    .font(.system(size: 13, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText.opacity(0.94))
+                    .textSelection(.enabled)
+            }
+
+            if let thai = word.thai, !thai.isEmpty {
+                Text(thai)
+                    .font(.system(size: 13, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+                    .textSelection(.enabled)
+            }
+
+            if let note = word.note, !note.isEmpty {
+                Text("Note: \(note)")
+                    .font(.system(size: 12, design: palette.fontDesign))
+                    .foregroundStyle(palette.tertiaryText)
+                    .textSelection(.enabled)
+            }
+
+            HStack(spacing: 6) {
+                vocabActionButton("Learning", active: word.status == .learning) {
+                    viewModel.saveWordToInMyLife(word: word.word, status: .learning)
+                }
+                vocabActionButton("Later", active: word.status == .later) {
+                    viewModel.saveWordToInMyLife(word: word.word, status: .later)
+                }
+                vocabActionButton("Known", active: word.status == .known) {
+                    viewModel.saveWordToInMyLife(word: word.word, status: .known)
+                }
+                Spacer()
+                Button("Copy") {
+                    viewModel.copyVocabWord(word)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+                .foregroundStyle(palette.secondaryText)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: palette.rowCornerRadius, style: .continuous)
+                .fill(palette.userBubbleFill)
+        )
+    }
+
+    private func vocabActionButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold, design: palette.fontDesign))
+                .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    active ? palette.selectionFill : palette.pillBackground,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(active ? palette.selectionBorder : Color.clear, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func vocabStatusColor(_ status: VocabStatus) -> Color {
+        switch status {
+        case .learning: return .blue
+        case .later: return .orange
+        case .known: return .green
+        case .unmarked: return palette.secondaryText
+        }
+    }
+
     // MARK: - Expanded Dictionary View
 
     private func expandedDictionaryView(_ entry: DictionaryEntry) -> some View {
@@ -913,6 +1218,19 @@ struct LauncherView: View {
                 }
 
                 Spacer()
+
+                Button {
+                    _ = viewModel.saveSelectedDictionaryToLearning()
+                } label: {
+                    Label("Add to Learning", systemImage: "plus.circle.fill")
+                        .font(.system(size: 11.5, weight: .semibold, design: palette.fontDesign))
+                        .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(palette.pillBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Save to Learning in In My Life (⌘L)")
             }
             .padding(.horizontal, 18)
             .padding(.top, 14)
@@ -955,7 +1273,12 @@ struct LauncherView: View {
                 keyHint("⌘C", "Copy")
                 keyHint("⌘K", "Clear")
                 keyHint("Esc", viewModel.isStreamingAI ? "Stop" : "Back")
+            } else if viewModel.isInVocabMode {
+                keyHint("⏎", "Search")
+                keyHint("⌘C", "Copy")
+                keyHint("Esc", "Back")
             } else if viewModel.expandedDictionary != nil {
+                keyHint("⌘L", "Learn")
                 keyHint("⏎", "Copy")
                 keyHint("⌘⏎", "Dictionary.app")
                 keyHint("Esc", "Back")
@@ -986,6 +1309,7 @@ struct LauncherView: View {
                     keyHint("Esc", "Close")
                 case .dictionary:
                     keyHint("⏎", "Expand")
+                    keyHint("⌘L", "Learn")
                     keyHint("⌘C", "Copy")
                     keyHint("⌘⏎", "Dictionary.app")
                 }

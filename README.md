@@ -10,6 +10,7 @@ A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + A
 - **Inline Calculator** — Safe, live math evaluation (`+ - * / % ^`, parentheses, percentages like `15% of 240`, `200 + 10%`, constants, and math functions). Press `⏎` to copy.
 - **Offline Dictionary** — Built-in macOS `DictionaryServices` definitions shown automatically below matching apps (or prioritized with `d <word>` / `define <word>`). Press `⏎` to expand inline or `⌘⏎` to open in Dictionary.app.
 - **Slash Commands & Cloud AI** — Prefix commands with `/`: `/ai <prompt>` for quick inline streamed answers, `/chat` for interactive multi-turn AI chat, `/theme` to switch themes live (**Native Glass**, **P2SK8 Cobalt**, **Catppuccin Mocha**, **Retro Terminal**), and `/settings` to configure **Gemini**, **OpenAI**, or **Claude** (API keys stored securely in macOS Keychain).
+- **In My Life Vocabulary (MCP)** — Connect to your [in-my-life](https://github.com/p2sk8/in-my-life) `/mcp` server via OAuth 2.1 + PKCE (tokens stored in Keychain): use `/vocab [word]` for English/Thai meanings, status, progress, and due counts, `/learn <word>` (or `⌘L` on any offline Dictionary result) to add words to Learning.
 - **AI Usage** — `/usage` shows how much of your Claude and Antigravity limits you have used, with reset times, and the footer keeps a short summary (`C 34% · A 12%`). It reads the local files saved by [Punpun Me Token](https://github.com/p2sk8/punpun-me-token), which must be running to keep them current.
 - **Native macOS UX** — Translucent glass floating panel adapting to Light & Dark mode, global `⌘Space` hotkey (no Accessibility permission required), menu bar icon, and `SMAppService` Launch at Login.
 
@@ -40,9 +41,11 @@ swift test
 | `/` | List available slash commands (`Tab` to autocomplete) |
 | `/ai <prompt>` | Ask AI a quick question (streams inline) |
 | `/chat [prompt]` | Open interactive multi-turn AI chat |
+| `/vocab [word]` | Look up word info (English/Thai/status/progress) or due count in In My Life |
+| `/learn <word>` | Add a word to Learning in In My Life (`⌘L` also works on offline Dictionary) |
 | `/theme [name]` | Switch theme live (Native Glass, P2SK8 Cobalt, Catppuccin Mocha, Retro Terminal) |
 | `/usage` | Show Claude and Antigravity usage limits |
-| `/settings` | Open AI provider & Keychain API key settings |
+| `/settings` | Open AI provider & In My Life connection settings |
 | `⌘Space` | Toggle launcher |
 | `↑` / `↓` or `⌃P` / `⌃N` | Move selection |
 | `⏎` | Launch app / copy math result / expand dictionary / send AI prompt |

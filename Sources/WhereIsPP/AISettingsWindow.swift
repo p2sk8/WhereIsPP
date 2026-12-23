@@ -2,34 +2,50 @@ import AppKit
 import SwiftUI
 import WhereIsPPCore
 
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case ai
+    case inMyLife
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .ai: return "AI"
+        case .inMyLife: return "In My Life"
+        }
+    }
+}
+
 @MainActor
 final class AISettingsWindowController {
     private var window: NSWindow?
     private let settings: AISettings
+    private let inMyLifeStore: InMyLifeStore
+    private var selectedTab: SettingsTab = .ai
 
-    init(settings: AISettings) {
+    init(settings: AISettings, inMyLifeStore: InMyLifeStore) {
         self.settings = settings
+        self.inMyLifeStore = inMyLifeStore
     }
 
-    func show() {
+    func show(tab: SettingsTab = .ai) {
+        selectedTab = tab
+
         if let existing = window {
+            existing.contentViewController = NSHostingController(rootView: makeRootView(initialTab: tab))
             NSApplication.shared.activate(ignoringOtherApps: true)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
-        let rootView = AISettingsView(settings: settings) { [weak self] in
-            self?.window?.close()
-        }
-        let hosting = NSHostingController(rootView: rootView)
+        let hosting = NSHostingController(rootView: makeRootView(initialTab: tab))
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 340),
+            contentRect: NSRect(x: 0, y: 0, width: 470, height: 375),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        win.title = "WhereIsPP — AI Settings"
+        win.title = "WhereIsPP — Settings"
         win.isReleasedWhenClosed = false
         win.contentViewController = hosting
         win.center()
@@ -38,11 +54,76 @@ final class AISettingsWindowController {
         NSApplication.shared.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
     }
+
+    private func makeRootView(initialTab: SettingsTab) -> SettingsWindowView {
+        SettingsWindowView(
+            settings: settings,
+            inMyLifeStore: inMyLifeStore,
+            initialTab: initialTab
+        ) { [weak self] in
+            self?.inMyLifeStore.cancelConnect()
+            self?.window?.close()
+        }
+    }
 }
 
-private struct AISettingsView: View {
+private struct SettingsWindowView: View {
     @Bindable var settings: AISettings
+    @Bindable var inMyLifeStore: InMyLifeStore
     let onDone: () -> Void
+
+    @State private var activeTab: SettingsTab
+
+    init(
+        settings: AISettings,
+        inMyLifeStore: InMyLifeStore,
+        initialTab: SettingsTab,
+        onDone: @escaping () -> Void
+    ) {
+        self.settings = settings
+        self.inMyLifeStore = inMyLifeStore
+        self.onDone = onDone
+        self._activeTab = State(initialValue: initialTab)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Picker("Section", selection: $activeTab) {
+                ForEach(SettingsTab.allCases) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            if activeTab == .ai {
+                AISettingsTabView(settings: settings)
+            } else {
+                InMyLifeSettingsTabView(store: inMyLifeStore)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack {
+                Text(activeTab == .ai
+                     ? "Use `/ai <prompt>` or `/chat` in WhereIsPP."
+                     : "Use `/vocab [word]`, `/learn <word>`, or `⌘L` on Dictionary.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") {
+                    onDone()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 470, height: 375)
+    }
+}
+
+private struct AISettingsTabView: View {
+    @Bindable var settings: AISettings
 
     @State private var modelText: String = ""
     @State private var apiKeyInput: String = ""
@@ -50,7 +131,7 @@ private struct AISettingsView: View {
     @State private var isErrorStatus: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("AI Provider")
                     .font(.system(size: 12, weight: .semibold))
@@ -143,22 +224,7 @@ private struct AISettingsView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(isErrorStatus ? Color.red : Color.secondary)
             }
-
-            Spacer()
-
-            HStack {
-                Text("Use `/ai <prompt>` or `/chat` in WhereIsPP.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Done") {
-                    onDone()
-                }
-                .keyboardShortcut(.defaultAction)
-            }
         }
-        .padding(20)
-        .frame(width: 460, height: 340)
         .onAppear {
             syncFields()
         }
@@ -195,5 +261,81 @@ private struct AISettingsView: View {
     private func showStatus(_ msg: String, isError: Bool) {
         statusMessage = msg
         isErrorStatus = isError
+    }
+}
+
+private struct InMyLifeSettingsTabView: View {
+    @Bindable var store: InMyLifeStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("In My Life URL")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Label(
+                        store.isConnected ? "Connected" : "Not connected",
+                        systemImage: store.isConnected
+                            ? "checkmark.shield.fill"
+                            : "circle.dashed"
+                    )
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(store.isConnected ? Color.green : Color.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    TextField("https://your-in-my-life-app.workers.dev", text: $store.baseURLString)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button("Paste") {
+                        if let clip = NSPasteboard.general.string(forType: .string) {
+                            store.baseURLString = clip.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    }
+                }
+
+                Text("Signs in via your In My Life `/mcp` OAuth flow (tokens stored in Keychain). WhereIsPP can read and mark vocabulary, never delete.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 10) {
+                if store.isConnecting {
+                    ProgressView()
+                        .controlSize(.small)
+                    Button("Cancel") {
+                        store.cancelConnect()
+                    }
+                } else {
+                    Button(store.isConnected ? "Reconnect In My Life" : "Connect In My Life") {
+                        store.startConnect()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.baseURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if store.isConnected {
+                        Button("Disconnect", role: .destructive) {
+                            store.disconnect()
+                        }
+                    }
+                }
+            }
+
+            if let host = store.connectedEndpointHost, store.isConnected {
+                Text("Connected host: \(host)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            if let msg = store.statusMessage {
+                Text(msg)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(store.isErrorStatus ? Color.red : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

@@ -6,8 +6,16 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let aiSettings = AISettings()
     private let themeStore = ThemeStore()
-    private lazy var viewModel = LauncherViewModel(aiSettings: aiSettings, themeStore: themeStore)
-    private lazy var aiSettingsWindowController = AISettingsWindowController(settings: aiSettings)
+    private let inMyLifeStore = InMyLifeStore()
+    private lazy var viewModel = LauncherViewModel(
+        aiSettings: aiSettings,
+        themeStore: themeStore,
+        inMyLifeStore: inMyLifeStore
+    )
+    private lazy var aiSettingsWindowController = AISettingsWindowController(
+        settings: aiSettings,
+        inMyLifeStore: inMyLifeStore
+    )
     private var panel: LauncherPanel!
     private var hotKeyManager: GlobalHotKeyManager!
     private var statusBarController: StatusBarController!
@@ -76,8 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         viewModel.onPreferredHeightChange = { [weak self] height in
             self?.panel.updateHeightAnchoredTop(height)
         }
-        viewModel.onOpenSettings = { [weak self] in
-            self?.aiSettingsWindowController.show()
+        viewModel.onOpenSettings = { [weak self] tab in
+            self?.aiSettingsWindowController.show(tab: tab)
         }
     }
 
@@ -93,7 +101,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.showPanel()
             },
             onOpenAISettings: { [weak self] in
-                self?.aiSettingsWindowController.show()
+                self?.aiSettingsWindowController.show(tab: .ai)
+            },
+            onOpenInMyLifeSettings: { [weak self] in
+                self?.aiSettingsWindowController.show(tab: .inMyLife)
             },
             onSelectTheme: { [weak self] theme in
                 self?.themeStore.selectedTheme = theme
@@ -127,6 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             aiProviderNameProvider: { [weak self] in
                 self?.aiSettings.selectedProvider.displayName ?? "Gemini"
+            },
+            inMyLifeConnectedProvider: { [weak self] in
+                self?.inMyLifeStore.isConnected ?? false
             }
         )
     }
@@ -194,8 +208,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
 
+        // Cmd+L to save selected/expanded Dictionary word to Learning in In My Life
+        if flags == .command && keyCode == kVK_ANSI_L {
+            if viewModel.saveSelectedDictionaryToLearning() {
+                return true
+            }
+        }
+
         // Up / Down arrows or Ctrl+P / Ctrl+N
-        if !viewModel.isInAIMode {
+        if !viewModel.isInAIMode && !viewModel.isInVocabMode {
             if keyCode == kVK_DownArrow || (flags == .control && keyCode == kVK_ANSI_N) {
                 viewModel.moveSelection(delta: 1)
                 return true
@@ -218,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let textView = panel.firstResponder as? NSTextView, textView.selectedRange().length > 0 {
                 return false
             }
-            if viewModel.isInAIMode || viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
+            if viewModel.isInAIMode || viewModel.isInVocabMode || viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
                 viewModel.copySelected()
                 return true
             }

@@ -8,7 +8,7 @@ import WhereIsPPCore
 final class LauncherViewModel {
     var query: String = "" {
         didSet {
-            if oldValue != query && !isInAIMode {
+            if oldValue != query && !isInAIMode && !isInVocabMode {
                 expandedDictionary = nil
                 scheduleSearch()
             }
@@ -29,16 +29,25 @@ final class LauncherViewModel {
     var isStreamingAI: Bool = false
     var aiError: String?
 
+    // In My Life Vocabulary state
+    var isInVocabMode: Bool = false
+    var vocabLoading: Bool = false
+    var vocabError: String?
+    var vocabWords: [VocabWord] = []
+    var vocabReviewStatus: VocabReviewStatus?
+    var vocabLastQuery: String = ""
+
     // Mascot state
     var currentMascotPose: MascotPose = MascotPose.randomNext(excluding: nil)
     var isPanelVisible: Bool = false
 
     let aiSettings: AISettings
     let themeStore: ThemeStore
+    let inMyLifeStore: InMyLifeStore
 
     @ObservationIgnored var onRequestHide: (() -> Void)?
     @ObservationIgnored var onPreferredHeightChange: ((CGFloat) -> Void)?
-    @ObservationIgnored var onOpenSettings: (() -> Void)?
+    @ObservationIgnored var onOpenSettings: ((SettingsTab) -> Void)?
 
     @ObservationIgnored private let indexer = AppIndexer()
     @ObservationIgnored private let fileIndexer = ShallowFileIndexer()
@@ -48,6 +57,7 @@ final class LauncherViewModel {
     @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxSettingsResults: 4, maxFileResults: 6, maxRecentApps: 5)
     @ObservationIgnored private let dictionaryProvider = SystemDictionaryProvider()
     @ObservationIgnored private let aiClient = AIClient()
+    @ObservationIgnored private let inMyLifeClient = InMyLifeMCPClient()
 
     @ObservationIgnored private var apps: [AppItem] = []
     @ObservationIgnored private var shallowFiles: [FileItem] = []
@@ -55,12 +65,18 @@ final class LauncherViewModel {
     @ObservationIgnored private var dictionaryTask: Task<Void, Never>?
     @ObservationIgnored private var fileSearchTask: Task<Void, Never>?
     @ObservationIgnored private var aiTask: Task<Void, Never>?
+    @ObservationIgnored private var vocabTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: DirectoryWatcher?
 
-    init(aiSettings: AISettings = AISettings(), themeStore: ThemeStore = ThemeStore()) {
+    init(
+        aiSettings: AISettings = AISettings(),
+        themeStore: ThemeStore = ThemeStore(),
+        inMyLifeStore: InMyLifeStore = InMyLifeStore()
+    ) {
         self.aiSettings = aiSettings
         self.themeStore = themeStore
+        self.inMyLifeStore = inMyLifeStore
         usage = usageStore.loadAll()
         reindexApps()
         reindexShallowFiles()
@@ -100,10 +116,14 @@ final class LauncherViewModel {
 
     func prepareForDisplay() {
         aiTask?.cancel()
+        vocabTask?.cancel()
         fileSearchTask?.cancel()
         dictionaryTask?.cancel()
         isStreamingAI = false
         isInAIMode = false
+        isInVocabMode = false
+        vocabLoading = false
+        vocabError = nil
         aiError = nil
         expandedDictionary = nil
         toastMessage = nil
@@ -138,7 +158,7 @@ final class LauncherViewModel {
 
     var preferredCardHeight: CGFloat {
         let searchBarHeight: CGFloat = 56
-        if isInAIMode {
+        if isInAIMode || isInVocabMode {
             return searchBarHeight + 370 + 34
         }
         if expandedDictionary != nil {
@@ -325,13 +345,13 @@ final class LauncherViewModel {
     // MARK: - Navigation & Actions
 
     func moveSelection(delta: Int) {
-        guard !isInAIMode, expandedDictionary == nil, !results.isEmpty else { return }
+        guard !isInAIMode, !isInVocabMode, expandedDictionary == nil, !results.isEmpty else { return }
         let count = results.count
         selectedIndex = (selectedIndex + delta % count + count) % count
     }
 
     func handleTab() -> Bool {
-        guard !isInAIMode, case .command(let action) = selectedResult else { return false }
+        guard !isInAIMode, !isInVocabMode, case .command(let action) = selectedResult else { return false }
         if action.isAutocompleteOnly || action.definition.expectsArgument {
             query = action.definition.trigger + " "
             return true
@@ -340,6 +360,17 @@ final class LauncherViewModel {
     }
 
     func activateSelected(alternate: Bool = false) {
+        if isInVocabMode {
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                query = ""
+                runVocabLookup(trimmed)
+            } else if let firstWord = vocabWords.first {
+                copyToClipboard(formatVocabCopy(firstWord), label: "Copied \(firstWord.word)")
+            }
+            return
+        }
+
         if isInAIMode {
             let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
@@ -365,7 +396,7 @@ final class LauncherViewModel {
     }
 
     func activateQuickIndex(_ oneBasedIndex: Int) {
-        guard !isInAIMode, expandedDictionary == nil else { return }
+        guard !isInAIMode, !isInVocabMode, expandedDictionary == nil else { return }
         let idx = oneBasedIndex - 1
         guard results.indices.contains(idx) else { return }
         selectedIndex = idx
@@ -449,6 +480,21 @@ final class LauncherViewModel {
                 initialPrompt: action.argument.isEmpty ? nil : action.argument
             )
 
+        case .vocab:
+            if action.isAutocompleteOnly && query.trimmingCharacters(in: .whitespacesAndNewlines) != "/vocab" {
+                query = "/vocab "
+                return
+            }
+            enterVocabMode(initialQuery: action.argument)
+
+        case .learn:
+            guard let parsed = LearnWordInput.parse(action.argument) else {
+                query = "/learn "
+                return
+            }
+            enterVocabMode(initialQuery: nil)
+            saveWordToInMyLife(word: parsed.word, status: .learning, explicitMeaning: parsed.meaning)
+
         case .theme:
             query = "/theme "
 
@@ -457,7 +503,7 @@ final class LauncherViewModel {
 
         case .settings:
             onRequestHide?()
-            onOpenSettings?()
+            onOpenSettings?(.ai)
         }
     }
 
@@ -568,12 +614,178 @@ final class LauncherViewModel {
 
     func openAISettingsFromPanel() {
         onRequestHide?()
-        onOpenSettings?()
+        onOpenSettings?(.ai)
+    }
+
+    func openInMyLifeSettingsFromPanel() {
+        onRequestHide?()
+        onOpenSettings?(.inMyLife)
+    }
+
+    // MARK: - In My Life Vocabulary Mode
+
+    func enterVocabMode(initialQuery: String?) {
+        dictionaryTask?.cancel()
+        fileSearchTask?.cancel()
+        vocabTask?.cancel()
+
+        isInVocabMode = true
+        vocabError = nil
+        query = ""
+        onPreferredHeightChange?(preferredHeight)
+
+        if let initialQuery {
+            runVocabLookup(initialQuery)
+        }
+    }
+
+    func exitVocabMode() {
+        vocabTask?.cancel()
+        vocabLoading = false
+        isInVocabMode = false
+        vocabError = nil
+        query = ""
+        scheduleSearch()
+    }
+
+    func runVocabLookup(_ rawSearch: String) {
+        vocabTask?.cancel()
+        vocabError = nil
+        vocabLoading = true
+
+        let trimmed = rawSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        vocabLastQuery = trimmed
+
+        let client = inMyLifeClient
+        vocabTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (endpoint, token) = try await self.inMyLifeStore.validCredentials()
+                if trimmed.isEmpty {
+                    let status = try await client.reviewStatus(endpoint: endpoint, accessToken: token)
+                    guard !Task.isCancelled else { return }
+                    self.vocabReviewStatus = status
+                    self.vocabWords = []
+                    self.vocabLoading = false
+                } else {
+                    let response = try await client.findWords(endpoint: endpoint, accessToken: token, search: trimmed, limit: 12)
+                    guard !Task.isCancelled else { return }
+                    self.vocabWords = response.words
+                    self.vocabReviewStatus = nil
+                    self.vocabLoading = false
+                }
+            } catch {
+                if Task.isCancelled { return }
+                self.vocabLoading = false
+                self.vocabError = error.localizedDescription
+            }
+        }
+    }
+
+    func saveWordToInMyLife(word: String, status: VocabStatus, explicitMeaning: String? = nil) {
+        let cleaned = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+
+        vocabTask?.cancel()
+        vocabError = nil
+        vocabLoading = true
+
+        let client = inMyLifeClient
+        vocabTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (endpoint, token) = try await self.inMyLifeStore.validCredentials()
+                do {
+                    _ = try await client.markWord(
+                        endpoint: endpoint,
+                        accessToken: token,
+                        word: cleaned,
+                        status: status,
+                        meaning: explicitMeaning
+                    )
+                } catch InMyLifeError.toolError(let msg) where explicitMeaning == nil && msg.lowercased().contains("not in the word lists") {
+                    // Fallback to macOS offline dictionary summary when word isn't in built-in lists
+                    let dictSummary = DictionaryLookup.lookupSystemDictionary(cleaned)?.summary
+                    guard let fallbackMeaning = dictSummary, !fallbackMeaning.isEmpty else {
+                        throw InMyLifeError.toolError(msg)
+                    }
+                    _ = try await client.markWord(
+                        endpoint: endpoint,
+                        accessToken: token,
+                        word: cleaned,
+                        status: status,
+                        meaning: fallbackMeaning
+                    )
+                }
+
+                guard !Task.isCancelled else { return }
+                self.toastMessage = "Saved \"\(cleaned)\" → \(status.displayName)"
+                self.scheduleToastClear()
+
+                // Refresh word info so user immediately sees updated status, Thai meaning, and progress
+                if self.isInVocabMode {
+                    let found = try? await client.findWords(endpoint: endpoint, accessToken: token, search: cleaned, limit: 8)
+                    if let found, !Task.isCancelled {
+                        self.vocabWords = found.words
+                        self.vocabReviewStatus = nil
+                    }
+                }
+                self.vocabLoading = false
+            } catch {
+                if Task.isCancelled { return }
+                self.vocabLoading = false
+                if self.isInVocabMode {
+                    self.vocabError = error.localizedDescription
+                } else {
+                    self.toastMessage = error.localizedDescription
+                    self.scheduleToastClear()
+                }
+            }
+        }
+    }
+
+    func saveSelectedDictionaryToLearning() -> Bool {
+        let targetEntry: DictionaryEntry?
+        if let expanded = expandedDictionary {
+            targetEntry = expanded
+        } else if case .dictionary(let entry) = selectedResult {
+            targetEntry = entry
+        } else {
+            targetEntry = nil
+        }
+
+        guard let entry = targetEntry else { return false }
+        if !inMyLifeStore.isConnected {
+            toastMessage = "Connect In My Life in /settings first"
+            scheduleToastClear()
+            return true
+        }
+        saveWordToInMyLife(word: entry.word, status: .learning, explicitMeaning: entry.summary)
+        return true
+    }
+
+    func copyVocabWord(_ word: VocabWord) {
+        copyToClipboard(formatVocabCopy(word), label: "Copied \(word.word)")
+    }
+
+    private func formatVocabCopy(_ word: VocabWord) -> String {
+        var parts = ["\(word.word) [\(word.status.displayName)]"]
+        if !word.meaning.isEmpty { parts.append(word.meaning) }
+        if let thai = word.thai, !thai.isEmpty { parts.append("TH: \(thai)") }
+        if let note = word.note, !note.isEmpty { parts.append("Note: \(note)") }
+        return parts.joined(separator: " — ")
     }
 
     // MARK: - Copy & Escape
 
     func copySelected() {
+        if isInVocabMode {
+            if let first = vocabWords.first {
+                copyVocabWord(first)
+            }
+            return
+        }
+
         if isInAIMode {
             if let lastAssistant = aiMessages.last(where: { $0.role == .assistant && !$0.content.isEmpty }) {
                 copyToClipboard(lastAssistant.content, label: "Copied reply")
@@ -608,7 +820,9 @@ final class LauncherViewModel {
     }
 
     func handleEscape() {
-        if isInAIMode {
+        if isInVocabMode {
+            exitVocabMode()
+        } else if isInAIMode {
             if isStreamingAI {
                 stopStreamingAI()
             } else {

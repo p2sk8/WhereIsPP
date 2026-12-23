@@ -8,6 +8,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private let onOpenLauncher: () -> Void
     private let onOpenAISettings: () -> Void
+    private let onOpenInMyLifeSettings: () -> Void
     private let onSelectTheme: (AppTheme) -> Void
     private let onToggleMascot: () -> Void
     private let onSelectHotKey: (HotKeyOption) -> Void
@@ -18,10 +19,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let mascotEnabledProvider: () -> Bool
     private let appCountProvider: () -> Int
     private let aiProviderNameProvider: () -> String
+    private let inMyLifeConnectedProvider: () -> Bool
 
     init(
         onOpenLauncher: @escaping () -> Void,
         onOpenAISettings: @escaping () -> Void,
+        onOpenInMyLifeSettings: @escaping () -> Void,
         onSelectTheme: @escaping (AppTheme) -> Void,
         onToggleMascot: @escaping () -> Void,
         onSelectHotKey: @escaping (HotKeyOption) -> Void,
@@ -31,10 +34,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         themeProvider: @escaping () -> AppTheme,
         mascotEnabledProvider: @escaping () -> Bool,
         appCountProvider: @escaping () -> Int,
-        aiProviderNameProvider: @escaping () -> String
+        aiProviderNameProvider: @escaping () -> String,
+        inMyLifeConnectedProvider: @escaping () -> Bool
     ) {
         self.onOpenLauncher = onOpenLauncher
         self.onOpenAISettings = onOpenAISettings
+        self.onOpenInMyLifeSettings = onOpenInMyLifeSettings
         self.onSelectTheme = onSelectTheme
         self.onToggleMascot = onToggleMascot
         self.onSelectHotKey = onSelectHotKey
@@ -45,6 +50,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         self.mascotEnabledProvider = mascotEnabledProvider
         self.appCountProvider = appCountProvider
         self.aiProviderNameProvider = aiProviderNameProvider
+        self.inMyLifeConnectedProvider = inMyLifeConnectedProvider
 
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -93,6 +99,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         )
         aiSettingsItem.target = self
         menu.addItem(aiSettingsItem)
+
+        // In My Life Connection
+        let inMyLifeStatus = inMyLifeConnectedProvider() ? "Connected" : "Connect…"
+        let inMyLifeItem = NSMenuItem(
+            title: "In My Life (\(inMyLifeStatus))",
+            action: #selector(handleOpenInMyLifeSettings),
+            keyEquivalent: ""
+        )
+        inMyLifeItem.target = self
+        menu.addItem(inMyLifeItem)
 
         // Theme submenu
         let activeTheme = themeProvider()
@@ -177,6 +193,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleOpenAISettings() {
         onOpenAISettings()
+    }
+
+    @objc private func handleOpenInMyLifeSettings() {
+        onOpenInMyLifeSettings()
     }
 
     @objc private func handleThemeChoice(_ sender: NSMenuItem) {
