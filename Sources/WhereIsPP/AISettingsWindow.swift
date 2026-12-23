@@ -107,6 +107,12 @@ private struct AISettingsView: View {
                     SecureField(settings.selectedProvider.apiKeyPlaceholder, text: $apiKeyInput)
                         .textFieldStyle(.roundedBorder)
 
+                    Button("Paste") {
+                        if let clip = NSPasteboard.general.string(forType: .string) {
+                            apiKeyInput = clip.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    }
+
                     Button("Save Key") {
                         saveKey()
                     }
