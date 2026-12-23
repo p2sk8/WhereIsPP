@@ -63,7 +63,11 @@ public enum FilePathFilter: Sendable {
 
     /// Returns `true` when a path should be excluded from launcher file results.
     public static func shouldExclude(path: String, homePath: String = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path) -> Bool {
-        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        isExcluded(standardizedPath: URL(fileURLWithPath: path).standardizedFileURL.path, homePath: homePath)
+    }
+
+    /// Same check without the slow path clean-up, for paths that are already absolute and clean (such as Spotlight's).
+    static func isExcluded(standardizedPath standardized: String, homePath: String) -> Bool {
         if standardized.lowercased().hasSuffix(".app") {
             return true
         }
@@ -187,6 +191,9 @@ public final class ShallowFileIndexer: Sendable {
 /// Queries macOS's built-in Spotlight metadata index (`MDQuery`) scoped to the user's home folder.
 /// Runs synchronously on a background thread; read-only and requires no custom filesystem crawling.
 public struct SpotlightFileSearcher: FileSearching, Sendable {
+    /// Longest time spent reading result paths, so broad queries stay fast.
+    static let pathReadBudget: Duration = .milliseconds(150)
+
     private let scopeURL: URL
     private let homePath: String
 
@@ -227,50 +234,85 @@ public struct SpotlightFileSearcher: FileSearching, Sendable {
         return result
     }
 
-    public func search(query: String, limit: Int = 40) -> [FileItem] {
+    /// Walks results in order and keeps those outside excluded folders, until `limit` usable ones are
+    /// found or `shouldStop` says so. `limit` counts usable results only, never excluded ones.
+    static func usableResults(
+        count: Int,
+        limit: Int,
+        homePath: String,
+        shouldStop: () -> Bool = { false },
+        pathAt: (Int) -> String?
+    ) -> [(index: Int, path: String)] {
+        var found: [(index: Int, path: String)] = []
+        for index in 0..<count {
+            if found.count >= limit || shouldStop() { break }
+            guard let path = pathAt(index),
+                  !FilePathFilter.isExcluded(standardizedPath: path, homePath: homePath) else { continue }
+            found.append((index, path))
+        }
+        return found
+    }
+
+    /// The folders directly inside home, without excluded ones such as `Library`. Items directly in home
+    /// are not covered by these scopes; `ShallowFileIndexer` finds them.
+    func searchScopes() -> [String] {
+        let children = (try? FileManager.default.contentsOfDirectory(atPath: homePath)) ?? []
+        let folders = children
+            .map { homePath + "/" + $0 }
+            .filter { !FilePathFilter.isExcluded(standardizedPath: $0, homePath: homePath) }
+        return folders.isEmpty ? [homePath] : folders
+    }
+
+    /// Spotlight ignores `kMDItemPath` in a predicate, so excluded folders can only be skipped after the query.
+    /// The query therefore has no result cap (a cap saves almost no time) and returns the newest files first;
+    /// reading paths is the slow part, so that is what gets limited.
+    public func search(query: String, limit: Int = 400) -> [FileItem] {
         guard let predicate = Self.buildSpotlightPredicate(for: query) else { return [] }
-        guard let mdQuery = MDQueryCreate(kCFAllocatorDefault, predicate as CFString, nil, nil) else {
+        // Asking for these up front avoids a separate slow lookup per file.
+        let valueAttributes = [kMDItemContentType, kMDItemContentModificationDate] as CFArray
+        let sortAttributes = [kMDItemContentModificationDate] as CFArray
+        guard let mdQuery = MDQueryCreate(kCFAllocatorDefault, predicate as CFString, valueAttributes, sortAttributes) else {
             return []
         }
+        MDQuerySetSortOptionFlagsForAttribute(
+            mdQuery,
+            kMDItemContentModificationDate,
+            UInt32(kMDQueryReverseSortOrderFlag.rawValue)
+        )
 
-        MDQuerySetSearchScope(mdQuery, [scopeURL.path as CFString] as CFArray, 0)
-        MDQuerySetMaxCount(mdQuery, max(limit * 3, 60))
+        MDQuerySetSearchScope(mdQuery, searchScopes() as CFArray, 0)
 
         let started = MDQueryExecute(mdQuery, CFOptionFlags(kMDQuerySynchronous.rawValue))
         guard started else { return [] }
 
-        let total = MDQueryGetResultCount(mdQuery)
-        var items: [FileItem] = []
-        items.reserveCapacity(min(total, limit))
-
-        for index in 0..<total {
-            guard items.count < limit else { break }
-            guard let rawPtr = MDQueryGetResultAtIndex(mdQuery, index) else { continue }
+        func path(at index: Int) -> String? {
+            guard let rawPtr = MDQueryGetResultAtIndex(mdQuery, index) else { return nil }
             let mdItem = Unmanaged<MDItem>.fromOpaque(rawPtr).takeUnretainedValue()
-
-            guard let pathRef = MDItemCopyAttribute(mdItem, kMDItemPath) as? String else { continue }
-            if FilePathFilter.shouldExclude(path: pathRef, homePath: homePath) {
-                continue
-            }
-
-            let url = URL(fileURLWithPath: pathRef)
-            let name = (MDItemCopyAttribute(mdItem, kMDItemFSName) as? String) ?? url.lastPathComponent
-            guard !name.isEmpty else { continue }
-
-            let contentType = MDItemCopyAttribute(mdItem, kMDItemContentType) as? String
-            let isDirectory = (contentType == "public.folder")
-            let modified = (MDItemCopyAttribute(mdItem, kMDItemContentModificationDate) as? Date)
-                ?? (MDItemCopyAttribute(mdItem, kMDItemLastUsedDate) as? Date)
-
-            items.append(FileItem(
-                name: name,
-                path: pathRef,
-                isDirectory: isDirectory,
-                modifiedAt: modified
-            ))
+            return MDItemCopyAttribute(mdItem, kMDItemPath) as? String
+        }
+        func value(_ attribute: CFString, at index: Int) -> AnyObject? {
+            guard let rawPtr = MDQueryGetAttributeValueOfResultAtIndex(mdQuery, attribute, index) else { return nil }
+            return Unmanaged<AnyObject>.fromOpaque(rawPtr).takeUnretainedValue()
         }
 
-        return items
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.pathReadBudget)
+        let usable = Self.usableResults(
+            count: MDQueryGetResultCount(mdQuery),
+            limit: limit,
+            homePath: homePath,
+            shouldStop: { Task.isCancelled || clock.now >= deadline },
+            pathAt: path(at:)
+        )
+
+        return usable.map { index, path in
+            FileItem(
+                name: URL(fileURLWithPath: path).lastPathComponent,
+                path: path,
+                isDirectory: value(kMDItemContentType, at: index) as? String == "public.folder",
+                modifiedAt: value(kMDItemContentModificationDate, at: index) as? Date
+            )
+        }
     }
 }
 

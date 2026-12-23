@@ -314,7 +314,7 @@ struct LauncherView: View {
                             .id(item.id)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                viewModel.selectedIndex = index
+                                viewModel.selectRow(index)
                                 viewModel.activate(item, alternate: false)
                             }
                     }

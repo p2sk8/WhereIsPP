@@ -16,7 +16,8 @@ final class LauncherViewModel {
     }
 
     var results: [SearchResult] = []
-    var selectedIndex: Int = 0
+    private var selection = SelectionState()
+    var selectedIndex: Int { selection.index }
     var expandedDictionary: DictionaryEntry?
     var toastMessage: String?
     var isIndexing: Bool = false
@@ -71,6 +72,8 @@ final class LauncherViewModel {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: DirectoryWatcher?
     @ObservationIgnored private var lastHiddenAt: Date?
+    /// The query text that `results` belongs to. `nil` forces the next search to select the first row.
+    @ObservationIgnored private var resultsQuery: String?
 
     init(
         aiSettings: AISettings = AISettings(),
@@ -143,6 +146,7 @@ final class LauncherViewModel {
             vocabError = nil
             aiError = nil
             expandedDictionary = nil
+            resultsQuery = nil
             query = ""
             scheduleSearch()
         } else {
@@ -306,15 +310,27 @@ final class LauncherViewModel {
             files: shallowFiles,
             recentSearches: recentSearches
         )
-        results = instant
-        clampSelection()
-        onPreferredHeightChange?(preferredHeight)
+        let queryChanged = resultsQuery != currentQuery
+        resultsQuery = currentQuery
 
         let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.hasPrefix("/") else { return }
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/") else {
+            showResults(instant, queryChanged: queryChanged)
+            return
+        }
 
         let isMath = MathEvaluator.evaluate(trimmed) != nil
         let dictQuery = DictionaryLookup.parseQuery(trimmed)
+        if queryChanged {
+            showResults(instant, queryChanged: true)
+        } else {
+            let refreshed = searchEngine.keepingLateRows(
+                from: results,
+                in: instant,
+                promoteDictionary: dictQuery?.isExplicitPrefix == true
+            )
+            showResults(refreshed, queryChanged: false)
+        }
 
         // 1. Live Spotlight file & folder lookup (for queries >= 2 chars, non-math, non-explicit dict)
         if trimmed.count >= 2 && !isMath && dictQuery?.isExplicitPrefix != true {
@@ -327,7 +343,7 @@ final class LauncherViewModel {
                 try? await Task.sleep(nanoseconds: 75_000_000)
                 guard !Task.isCancelled else { return }
 
-                let spotlightHits = searcher.search(query: trimmed, limit: 40)
+                let spotlightHits = searcher.search(query: trimmed, limit: 400)
                 guard !Task.isCancelled else { return }
 
                 let combined = shallowSnapshot + spotlightHits
@@ -346,9 +362,7 @@ final class LauncherViewModel {
                         dictionaryEntry: nil,
                         promoteDictionary: false
                     )
-                    self.results = updated
-                    self.clampSelection()
-                    self.onPreferredHeightChange?(self.preferredHeight)
+                    self.showResults(updated, queryChanged: false)
                 }
             }
         }
@@ -375,27 +389,32 @@ final class LauncherViewModel {
                     dictionaryEntry: entry,
                     promoteDictionary: dictQuery.isExplicitPrefix
                 )
-                self.results = updated
-                self.clampSelection()
-                self.onPreferredHeightChange?(self.preferredHeight)
+                self.showResults(updated, queryChanged: false)
             }
         }
     }
 
-    private func clampSelection() {
-        if results.isEmpty {
-            selectedIndex = 0
-        } else if selectedIndex >= results.count || selectedIndex < 0 {
-            selectedIndex = 0
-        }
+    private func showResults(_ newResults: [SearchResult], queryChanged: Bool) {
+        let updated = selection.afterUpdate(
+            selectedID: selectedResult?.id,
+            newIDs: newResults.map(\.id),
+            queryChanged: queryChanged
+        )
+        results = newResults
+        selection = updated
+        onPreferredHeightChange?(preferredHeight)
     }
 
     // MARK: - Navigation & Actions
 
+    func selectRow(_ index: Int) {
+        selection = SelectionState(index: index, isUserChosen: true)
+    }
+
     func moveSelection(delta: Int) {
         guard !isInAIMode, !isInVocabMode, expandedDictionary == nil, !results.isEmpty else { return }
         let count = results.count
-        selectedIndex = (selectedIndex + delta % count + count) % count
+        selectRow((selectedIndex + delta % count + count) % count)
     }
 
     func handleTab() -> Bool {
@@ -447,7 +466,7 @@ final class LauncherViewModel {
         guard !isInAIMode, !isInVocabMode, expandedDictionary == nil else { return }
         let idx = oneBasedIndex - 1
         guard results.indices.contains(idx) else { return }
-        selectedIndex = idx
+        selectRow(idx)
         activate(results[idx], alternate: false)
     }
 

@@ -74,6 +74,35 @@ struct FileSearchTests {
         #expect(pred?.contains("com.apple.application-bundle") == true)
     }
 
+    @Test("Usable files are found behind many excluded ones, and the limit counts only usable files")
+    func usableResultsSkipExcluded() {
+        let noise = (0..<5_000).map { "/Users/tester/github/app/node_modules/p\($0)/README.md" }
+        let wanted = (0..<10).map { "/Users/tester/github/app\($0)/README.md" }
+        let paths = noise + wanted
+
+        func search(limit: Int, shouldStop: () -> Bool = { false }) -> [String] {
+            SpotlightFileSearcher.usableResults(
+                count: paths.count, limit: limit, homePath: fakeHome, shouldStop: shouldStop, pathAt: { paths[$0] }
+            ).map(\.path)
+        }
+
+        #expect(search(limit: 40) == wanted)
+        #expect(search(limit: 3) == Array(wanted.prefix(3)))
+        #expect(search(limit: 40, shouldStop: { true }).isEmpty)
+    }
+
+    @Test("Spotlight searches the folders in home, but not Library or hidden ones")
+    func searchScopesSkipExcluded() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("whereispp-home-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        for name in ["Documents", "Library", ".cache"] {
+            try FileManager.default.createDirectory(at: home.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+
+        let scopes = SpotlightFileSearcher(scopeURL: home).searchScopes()
+        #expect(scopes.map { URL(fileURLWithPath: $0).lastPathComponent } == ["Documents"])
+    }
+
     @Test("FileRanker supports fuzzy acronyms, deduplication, and stem matching")
     func rankingAndDedup() {
         let now = Date()

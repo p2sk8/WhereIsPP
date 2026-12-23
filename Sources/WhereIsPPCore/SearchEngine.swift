@@ -142,6 +142,29 @@ public struct SearchEngine: Sendable {
         return merged
     }
 
+    /// When the same query is searched again (for example on reopen), keeps the file and dictionary rows
+    /// already on screen until fresh ones arrive, so rows do not disappear and come back.
+    public func keepingLateRows(
+        from previous: [SearchResult],
+        in instant: [SearchResult],
+        promoteDictionary: Bool
+    ) -> [SearchResult] {
+        let files = previous.filter {
+            if case .file = $0 { return true }
+            return false
+        }
+        let dictionaryEntry = previous.lazy.compactMap { item -> DictionaryEntry? in
+            if case .dictionary(let entry) = item { return entry }
+            return nil
+        }.first
+        return merge(
+            instant: instant,
+            fileResults: files.isEmpty ? nil : files,
+            dictionaryEntry: dictionaryEntry,
+            promoteDictionary: promoteDictionary
+        )
+    }
+
     public func rankFiles(
         query: String,
         candidates: [FileItem],
