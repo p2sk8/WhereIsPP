@@ -41,15 +41,19 @@ final class LauncherViewModel {
     @ObservationIgnored var onOpenSettings: (() -> Void)?
 
     @ObservationIgnored private let indexer = AppIndexer()
+    @ObservationIgnored private let fileIndexer = ShallowFileIndexer()
+    @ObservationIgnored private let spotlightSearcher = SpotlightFileSearcher()
     @ObservationIgnored private let usageStore = UsageStore()
     @ObservationIgnored private let agentUsageReader = AgentUsageReader()
-    @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxRecentApps: 5)
+    @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxSettingsResults: 4, maxFileResults: 6, maxRecentApps: 5)
     @ObservationIgnored private let dictionaryProvider = SystemDictionaryProvider()
     @ObservationIgnored private let aiClient = AIClient()
 
     @ObservationIgnored private var apps: [AppItem] = []
+    @ObservationIgnored private var shallowFiles: [FileItem] = []
     @ObservationIgnored private var usage: [String: AppUsageRecord] = [:]
     @ObservationIgnored private var dictionaryTask: Task<Void, Never>?
+    @ObservationIgnored private var fileSearchTask: Task<Void, Never>?
     @ObservationIgnored private var aiTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: DirectoryWatcher?
@@ -59,7 +63,22 @@ final class LauncherViewModel {
         self.themeStore = themeStore
         usage = usageStore.loadAll()
         reindexApps()
+        reindexShallowFiles()
         startWatchingAppDirectories()
+    }
+
+    func reindexShallowFiles() {
+        let fileIndexer = self.fileIndexer
+        Task.detached(priority: .utility) {
+            let scanned = fileIndexer.scan()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.shallowFiles = scanned
+                if !self.isInAIMode && !self.query.isEmpty {
+                    self.scheduleSearch()
+                }
+            }
+        }
     }
 
     func reindexApps() {
@@ -81,6 +100,8 @@ final class LauncherViewModel {
 
     func prepareForDisplay() {
         aiTask?.cancel()
+        fileSearchTask?.cancel()
+        dictionaryTask?.cancel()
         isStreamingAI = false
         isInAIMode = false
         aiError = nil
@@ -89,6 +110,7 @@ final class LauncherViewModel {
         currentMascotPose = MascotPose.randomNext(excluding: currentMascotPose)
         isPanelVisible = true
         agentUsage = agentUsageReader.load()
+        reindexShallowFiles()
         query = ""
         scheduleSearch()
     }
@@ -134,6 +156,7 @@ final class LauncherViewModel {
         var hasCalc = false
         var hasApps = false
         var hasSettings = false
+        var hasFiles = false
         var hasDict = false
 
         for item in results {
@@ -171,6 +194,12 @@ final class LauncherViewModel {
                     contentHeight += 24
                 }
                 contentHeight += 46
+            case .file:
+                if !hasFiles {
+                    hasFiles = true
+                    contentHeight += 24
+                }
+                contentHeight += 44
             case .dictionary:
                 if !hasDict {
                     hasDict = true
@@ -196,23 +225,69 @@ final class LauncherViewModel {
 
     private func scheduleSearch() {
         dictionaryTask?.cancel()
+        fileSearchTask?.cancel()
 
         let currentQuery = query
         if currentQuery.lowercased().contains("/usage") {
             agentUsage = agentUsageReader.load()
         }
         let instant = searchEngine.instantResults(
-            query: currentQuery, apps: apps, usage: usage, agentUsage: agentUsage
+            query: currentQuery,
+            apps: apps,
+            usage: usage,
+            agentUsage: agentUsage,
+            files: shallowFiles
         )
         results = instant
         clampSelection()
         onPreferredHeightChange?(preferredHeight)
 
         let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.hasPrefix("/") else { return }
-        guard let dictQuery = DictionaryLookup.parseQuery(trimmed) else { return }
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/") else { return }
 
-        if !dictQuery.isExplicitPrefix && MathEvaluator.evaluate(trimmed) != nil {
+        let isMath = MathEvaluator.evaluate(trimmed) != nil
+        let dictQuery = DictionaryLookup.parseQuery(trimmed)
+
+        // 1. Live Spotlight file & folder lookup (for queries >= 2 chars, non-math, non-explicit dict)
+        if trimmed.count >= 2 && !isMath && dictQuery?.isExplicitPrefix != true {
+            let searcher = spotlightSearcher
+            let shallowSnapshot = shallowFiles
+            let usageSnapshot = usage
+            let engine = searchEngine
+
+            fileSearchTask = Task.detached(priority: .userInitiated) { [weak self] in
+                try? await Task.sleep(nanoseconds: 75_000_000)
+                guard !Task.isCancelled else { return }
+
+                let spotlightHits = searcher.search(query: trimmed, limit: 40)
+                guard !Task.isCancelled else { return }
+
+                let combined = shallowSnapshot + spotlightHits
+                let rankedFiles = engine.rankFiles(
+                    query: trimmed,
+                    candidates: combined,
+                    usage: usageSnapshot
+                )
+                guard !Task.isCancelled else { return }
+
+                await MainActor.run {
+                    guard let self, !self.isInAIMode, self.query == currentQuery else { return }
+                    let updated = self.searchEngine.merge(
+                        instant: self.results,
+                        fileResults: rankedFiles,
+                        dictionaryEntry: nil,
+                        promoteDictionary: false
+                    )
+                    self.results = updated
+                    self.clampSelection()
+                    self.onPreferredHeightChange?(self.preferredHeight)
+                }
+            }
+        }
+
+        // 2. Offline macOS dictionary lookup
+        guard let dictQuery else { return }
+        if !dictQuery.isExplicitPrefix && isMath {
             return
         }
 
@@ -227,7 +302,8 @@ final class LauncherViewModel {
             await MainActor.run {
                 guard let self, !self.isInAIMode, self.query == currentQuery else { return }
                 let updated = self.searchEngine.merge(
-                    instant: instant,
+                    instant: self.results,
+                    fileResults: nil,
                     dictionaryEntry: entry,
                     promoteDictionary: dictQuery.isExplicitPrefix
                 )
@@ -333,6 +409,16 @@ final class LauncherViewModel {
                 NSWorkspace.shared.open(url)
             }
             onRequestHide?()
+
+        case .file(let item, _):
+            if alternate {
+                NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                onRequestHide?()
+            } else {
+                usage = usageStore.recordLaunch(for: item.path)
+                NSWorkspace.shared.open(item.url)
+                onRequestHide?()
+            }
 
         case .dictionary(let entry):
             if alternate {
@@ -516,6 +602,8 @@ final class LauncherViewModel {
             copyToClipboard(app.path, label: "Copied path")
         case .setting(let pane, _):
             copyToClipboard(pane.urlString, label: "Copied settings URL")
+        case .file(let item, _):
+            copyToClipboard(item.path, label: "Copied path")
         }
     }
 

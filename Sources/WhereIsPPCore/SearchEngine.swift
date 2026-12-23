@@ -3,20 +3,28 @@ import Foundation
 public struct SearchEngine: Sendable {
     public let maxAppResults: Int
     public let maxSettingsResults: Int
+    public let maxFileResults: Int
     public let maxRecentApps: Int
 
-    public init(maxAppResults: Int = 8, maxSettingsResults: Int = 4, maxRecentApps: Int = 5) {
+    public init(
+        maxAppResults: Int = 8,
+        maxSettingsResults: Int = 4,
+        maxFileResults: Int = 6,
+        maxRecentApps: Int = 5
+    ) {
         self.maxAppResults = maxAppResults
         self.maxSettingsResults = maxSettingsResults
+        self.maxFileResults = maxFileResults
         self.maxRecentApps = maxRecentApps
     }
 
-    /// Computes immediate synchronous results (slash commands, calculator, apps, and System Settings panes).
+    /// Computes immediate synchronous results (slash commands, calculator, apps, System Settings panes, and shallow-indexed files).
     public func instantResults(
         query: String,
         apps: [AppItem],
         usage: [String: AppUsageRecord],
         agentUsage: [AgentUsageLimit] = [],
+        files: [FileItem] = [],
         now: Date = Date()
     ) -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,6 +45,7 @@ public struct SearchEngine: Sendable {
 
         let matchedApps = matchApps(query: trimmed, apps: apps, usage: usage, now: now)
         let matchedSettings = matchSettings(query: trimmed, usage: usage, now: now)
+        let matchedFiles = matchFiles(query: trimmed, candidates: files, usage: usage, now: now)
 
         let topAppScore = matchedApps.first.flatMap { item -> Int? in
             if case .app(_, let score) = item { return score }
@@ -54,6 +63,8 @@ public struct SearchEngine: Sendable {
             results.append(contentsOf: matchedApps)
             results.append(contentsOf: matchedSettings)
         }
+
+        results.append(contentsOf: matchedFiles)
 
         return results
     }
@@ -92,18 +103,51 @@ public struct SearchEngine: Sendable {
 
     public func merge(
         instant: [SearchResult],
+        fileResults: [SearchResult]? = nil,
         dictionaryEntry: DictionaryEntry?,
         promoteDictionary: Bool
     ) -> [SearchResult] {
-        guard let dictionaryEntry else { return instant }
-
         var merged = instant
-        if promoteDictionary {
-            merged.insert(.dictionary(dictionaryEntry), at: 0)
-        } else {
-            merged.append(.dictionary(dictionaryEntry))
+
+        if let fileResults {
+            // Replace any existing `.file` rows while preserving calculator, apps, and settings order
+            merged.removeAll {
+                if case .file = $0 { return true }
+                return false
+            }
+            // Insert files right before any existing dictionary rows
+            if let firstDictIdx = merged.firstIndex(where: {
+                if case .dictionary = $0 { return true }
+                return false
+            }) {
+                merged.insert(contentsOf: fileResults, at: firstDictIdx)
+            } else {
+                merged.append(contentsOf: fileResults)
+            }
         }
+
+        if let dictionaryEntry {
+            merged.removeAll {
+                if case .dictionary = $0 { return true }
+                return false
+            }
+            if promoteDictionary {
+                merged.insert(.dictionary(dictionaryEntry), at: 0)
+            } else {
+                merged.append(.dictionary(dictionaryEntry))
+            }
+        }
+
         return merged
+    }
+
+    public func rankFiles(
+        query: String,
+        candidates: [FileItem],
+        usage: [String: AppUsageRecord],
+        now: Date = Date()
+    ) -> [SearchResult] {
+        matchFiles(query: query, candidates: candidates, usage: usage, now: now)
     }
 
     private func expandCommandResults(
@@ -185,5 +229,28 @@ public struct SearchEngine: Sendable {
         }
 
         return scored.prefix(maxSettingsResults).map { SearchResult.setting($0.0, score: $0.1) }
+    }
+
+    private func matchFiles(
+        query: String,
+        candidates: [FileItem],
+        usage: [String: AppUsageRecord],
+        now: Date
+    ) -> [SearchResult] {
+        // Don't show files for explicit `d ` / `define ` dictionary lookups or math expressions
+        if let dictQuery = DictionaryLookup.parseQuery(query), dictQuery.isExplicitPrefix {
+            return []
+        }
+        if MathEvaluator.evaluate(query) != nil {
+            return []
+        }
+
+        return FileRanker.rank(
+            query: query,
+            candidates: candidates,
+            usage: usage,
+            limit: maxFileResults,
+            now: now
+        ).map { SearchResult.file($0.0, score: $0.1) }
     }
 }

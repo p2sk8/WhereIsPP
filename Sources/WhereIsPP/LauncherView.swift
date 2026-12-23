@@ -236,7 +236,7 @@ struct LauncherView: View {
                     ? (viewModel.aiMessages.isEmpty
                         ? "Ask \(viewModel.activeAIProviderName) anything…"
                         : "Ask a follow-up…")
-                    : "Search apps, calculate, define, or /theme…",
+                    : "Search apps, files, settings, math, or /…",
                 palette: palette,
                 focusTrigger: focusTrigger
             )
@@ -342,6 +342,10 @@ struct LauncherView: View {
             if index == 0 { return true }
             if case .setting = viewModel.results[index - 1] { return false }
             return true
+        case .file:
+            if index == 0 { return true }
+            if case .file = viewModel.results[index - 1] { return false }
+            return true
         case .dictionary:
             if index == 0 { return true }
             if case .dictionary = viewModel.results[index - 1] { return false }
@@ -358,6 +362,7 @@ struct LauncherView: View {
             case .calculator: return "Calculator"
             case .app: return viewModel.isShowingRecentApps ? "Recent" : "Applications"
             case .setting: return "System Settings"
+            case .file: return "Files & Folders"
             case .dictionary: return "Dictionary"
             }
         }()
@@ -386,6 +391,8 @@ struct LauncherView: View {
             appRow(app, index: index, isSelected: isSelected)
         case .setting(let pane, _):
             settingRow(pane, index: index, isSelected: isSelected)
+        case .file(let item, _):
+            fileRow(item, index: index, isSelected: isSelected)
         case .dictionary(let entry):
             dictionaryRow(entry, isSelected: isSelected)
         }
@@ -653,6 +660,39 @@ struct LauncherView: View {
                     .font(.system(size: 11.5, design: palette.fontDesign))
                     .foregroundStyle(palette.secondaryText)
                     .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if index < 9 {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(isSelected ? palette.accent : palette.tertiaryText)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(selectionBackground(isSelected: isSelected))
+    }
+
+    private func fileRow(_ item: FileItem, index: Int, isSelected: Bool) -> some View {
+        HStack(spacing: 11) {
+            Image(nsImage: IconCache.shared.icon(for: item.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 26, height: 26)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name)
+                    .font(.system(size: 14, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+
+                Text(item.displayParentPath())
+                    .font(.system(size: 11.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
 
             Spacer(minLength: 8)
@@ -939,6 +979,10 @@ struct LauncherView: View {
                     keyHint("Esc", "Close")
                 case .setting:
                     keyHint("⏎", "Open Settings")
+                    keyHint("Esc", "Close")
+                case .file:
+                    keyHint("⏎", "Open")
+                    keyHint("⌘⏎", "Reveal")
                     keyHint("Esc", "Close")
                 case .dictionary:
                     keyHint("⏎", "Expand")
