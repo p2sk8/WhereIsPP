@@ -1348,18 +1348,34 @@ struct LauncherView: View {
 
     // MARK: - Footer
 
+    private func agentUsageSummaryItem(_ item: AgentUsageSummaryItem) -> some View {
+        HStack(spacing: 5) {
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.provider.appBundleIdentifier) {
+                Image(nsImage: IconCache.shared.icon(for: app.path))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 16, height: 16)
+            } else {
+                Text(item.provider.displayName)
+            }
+            Text(item.percentText)
+                .monospacedDigit()
+        }
+        .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
+        .foregroundStyle(palette.secondaryText)
+        .help("\(item.provider.displayName) 5-hour usage. Type /usage for all limits")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.provider.displayName) 5-hour usage \(item.percentText)")
+    }
+
     private var footerBar: some View {
         HStack(spacing: 14) {
             Text("WhereIsPP")
                 .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
                 .foregroundStyle(palette.tertiaryText)
 
-            if let summary = viewModel.agentUsageSummary {
-                Text(summary)
-                    .font(.system(size: 11, weight: .medium, design: palette.fontDesign))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.secondaryText)
-                    .help("AI usage. Type /usage for details")
+            ForEach(viewModel.agentUsageSummary) { item in
+                agentUsageSummaryItem(item)
             }
 
             Spacer()

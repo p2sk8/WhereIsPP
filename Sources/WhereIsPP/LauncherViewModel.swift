@@ -171,7 +171,7 @@ final class LauncherViewModel {
         return results[selectedIndex]
     }
 
-    var agentUsageSummary: String? {
+    var agentUsageSummary: [AgentUsageSummaryItem] {
         AgentUsageReader.summary(agentUsage)
     }
 

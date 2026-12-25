@@ -76,10 +76,11 @@ public enum AgentUsageProvider: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    var shortName: String {
+    /// The provider's own Mac app, whose icon stands for it in the footer.
+    public var appBundleIdentifier: String {
         switch self {
-        case .claude: return "C"
-        case .antigravity: return "A"
+        case .claude: return "com.anthropic.claudefordesktop"
+        case .antigravity: return "com.google.antigravity"
         }
     }
 
@@ -89,6 +90,16 @@ public enum AgentUsageProvider: String, CaseIterable, Hashable, Sendable {
         case .antigravity: return "antigravity.json"
         }
     }
+}
+
+/// One provider's 5-hour usage, as shown in the footer.
+public struct AgentUsageSummaryItem: Identifiable, Hashable, Sendable {
+    public let provider: AgentUsageProvider
+    /// nil means unknown, which is never the same as 0.
+    public let percent: Int?
+
+    public var id: AgentUsageProvider { provider }
+    public var percentText: String { percent.map { "\($0)%" } ?? "–" }
 }
 
 /// Reads the usage files saved by the Punpun Me Token menu bar app. It only reads local
@@ -129,18 +140,17 @@ public struct AgentUsageReader: Sendable {
         }
     }
 
-    /// "C 34% · A 12%": Claude's 5-hour window and Antigravity's most-used limit.
-    /// nil when Punpun Me Token has never saved anything.
-    public static func summary(_ limits: [AgentUsageLimit]) -> String? {
-        guard limits.contains(where: { $0.limitName != nil }) else { return nil }
+    /// Each provider's 5-hour usage. Antigravity has one 5-hour limit per model group, so the highest is used.
+    /// Empty when Punpun Me Token has never saved anything.
+    public static func summary(_ limits: [AgentUsageLimit]) -> [AgentUsageSummaryItem] {
+        guard limits.contains(where: { $0.limitName != nil }) else { return [] }
         return AgentUsageProvider.allCases.map { provider in
-            let own = limits.filter { $0.provider == provider }
-            let percent = provider == .claude
-                ? own.first { $0.id == "usage:claude:five_hour" }?.percent
-                : own.compactMap(\.percent).max()
-            return "\(provider.shortName) \(percent.map { "\($0)%" } ?? "–")"
+            let percent = limits
+                .filter { $0.provider == provider && $0.limitName == "5-hour" }
+                .compactMap(\.percent)
+                .max()
+            return AgentUsageSummaryItem(provider: provider, percent: percent)
         }
-        .joined(separator: " · ")
     }
 
     private static func limits(_ provider: AgentUsageProvider, _ snapshot: Snapshot, now: Date) -> [AgentUsageLimit] {

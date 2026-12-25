@@ -27,16 +27,22 @@ struct AgentUsageTests {
         #expect(Set(limits.map(\.id)).count == limits.count)
         #expect(limits[0].detail(now: now) == "Resets in 3h 11m")
         #expect(limits[3].detail(now: now) == "Antigravity · Resets in 26m · Stale, updated 18m ago")
-        #expect(AgentUsageReader.summary(limits) == "C 4% · A 28%")
+        #expect(AgentUsageReader.summary(limits).map(\.percentText) == ["4%", "28%"])
     }
 
     @Test("Missing or broken files are unknown, not 0%")
     func missing() throws {
         let none = try load()
         #expect(none.map(\.percent) == [nil, nil])
-        #expect(AgentUsageReader.summary(none) == nil)
+        #expect(AgentUsageReader.summary(none).isEmpty)
         let partial = try load(claude: "{", antigravity: antigravity)
-        #expect(AgentUsageReader.summary(partial) == "C – · A 28%")
+        #expect(AgentUsageReader.summary(partial).map(\.percentText) == ["–", "28%"])
+    }
+
+    @Test("Footer shows the 5-hour limit even when the weekly one is higher")
+    func summaryIgnoresWeekly() throws {
+        let limits = try load(antigravity: #"{"updatedAt":819721079,"groups":[{"id":"1","name":"Claude and GPT models","limits":[{"usedPercent":50,"id":"3p-weekly","name":"Weekly"},{"usedPercent":0,"id":"3p-5h","name":"5-hour"}]}]}"#)
+        #expect(AgentUsageReader.summary(limits).map(\.percentText) == ["–", "0%"])
     }
 
     @Test("Expired and missing percentages are unknown")
