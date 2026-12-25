@@ -186,6 +186,11 @@ struct LauncherView: View {
                 vocabModeView
                 themeDivider
                 footerBar
+            } else if let tab = viewModel.clipTab {
+                themeDivider
+                ClipModeView(viewModel: viewModel, tab: tab)
+                themeDivider
+                footerBar
             } else if let expanded = viewModel.expandedDictionary {
                 themeDivider
                 expandedDictionaryView(expanded)
@@ -234,6 +239,10 @@ struct LauncherView: View {
                 Image(systemName: "character.book.closed.fill")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(palette.accent)
+            } else if let tab = viewModel.clipTab {
+                Image(systemName: tab.symbolName)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(palette.accent)
             } else if palette.theme == .retroTerminal {
                 Text(">_")
                     .font(.system(size: 16, weight: .bold, design: .monospaced))
@@ -252,7 +261,11 @@ struct LauncherView: View {
                         : "Ask a follow-up…")
                     : viewModel.isInVocabMode
                         ? "Search another word in In My Life…"
-                        : "Search apps, files, settings, math, or /…",
+                        : viewModel.clipTab == .history
+                            ? "Search your clipboard history…"
+                            : viewModel.clipTab == .screenshots
+                                ? "Search screenshots by file name…"
+                                : "Search apps, files, settings, math, or /…",
                 palette: palette,
                 focusTrigger: focusTrigger
             )
@@ -631,6 +644,10 @@ struct LauncherView: View {
                 return "Save \"\(action.argument)\" to Learning in In My Life"
             case .vocab:
                 return "Look up \"\(action.argument)\" in In My Life"
+            case .clip:
+                return "Search your clipboard history for \"\(action.argument)\""
+            case .shots:
+                return "Search screenshots for \"\(action.argument)\""
             default:
                 return "Ask \(viewModel.activeAIProviderName): \"\(action.argument)\""
             }
@@ -642,7 +659,7 @@ struct LauncherView: View {
         if !action.argument.isEmpty {
             switch action.definition.kind {
             case .learn: return "⏎ Save"
-            case .vocab: return "⏎ Search"
+            case .vocab, .clip, .shots: return "⏎ Search"
             default: return "⏎ Send"
             }
         }
@@ -1388,6 +1405,22 @@ struct LauncherView: View {
             } else if viewModel.isInVocabMode {
                 keyHint("⏎", "Search")
                 keyHint("⌘C", "Copy")
+                keyHint("Esc", "Back")
+            } else if viewModel.clipTab == .screenshots {
+                if !viewModel.screenshotItems.isEmpty {
+                    keyHint("⏎", "Copy")
+                    keyHint("⌘⏎", "Show in Finder")
+                }
+                keyHint("Tab", "Clipboard")
+                keyHint("Esc", "Back")
+            } else if viewModel.isInClipMode {
+                if viewModel.needsClipboardConsent {
+                    keyHint("⏎", "Turn on")
+                } else if !viewModel.clipItems.isEmpty {
+                    keyHint("⏎", "Copy")
+                    keyHint("⌘D", "Delete")
+                }
+                keyHint("Tab", "Screenshots")
                 keyHint("Esc", "Back")
             } else if viewModel.expandedDictionary != nil {
                 keyHint("⌘L", "Learn")

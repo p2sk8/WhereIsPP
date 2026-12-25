@@ -14,6 +14,8 @@ A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + A
 - **Slash Commands & Cloud AI** — Prefix commands with `/`: `/ai <prompt>` for quick inline streamed answers, `/chat` for interactive multi-turn AI chat, `/theme` to switch themes live (**Native Glass**, **P2SK8 Cobalt**, **Catppuccin Mocha**, **Retro Terminal**), and `/settings` to configure **Gemini**, **OpenAI**, or **Claude** (API keys stored securely in macOS Keychain).
 - **In My Life Vocabulary (MCP)** — Connect to your [in-my-life](https://github.com/p2sk8/in-my-life) `/mcp` server via OAuth 2.1 + PKCE (tokens stored in Keychain): use `/vocab [word]` for English/Thai meanings, status, progress, and due counts, `/learn <word>` (or `⌘L` on any offline Dictionary result) to add words to Learning.
 - **AI Usage** — `/usage` shows how much of your Claude and Antigravity limits you have used, with reset times, and the footer shows each one's 5-hour usage next to its app icon. It reads the local files saved by [Punpun Me Token](https://github.com/p2sk8/punpun-me-token), which must be running to keep them current.
+- **Clipboard History** — `/clip` lists the text, links, and images you copied, newest first, and is searchable by typing. It is off until you turn it on, keeps 100 items for up to 7 days in a folder only your account can read, and skips copies marked as secret or made in password apps.
+- **Recent Screenshots** — `/shots` shows your newest screenshots as small pictures. Click one to copy the image, or press `⌘⏎` to show it in Finder.
 - **Native macOS UX** — Translucent glass floating panel adapting to Light & Dark mode, global `⌘Space` hotkey (no Accessibility permission required), menu bar icon, and `SMAppService` Launch at Login.
 
 ## Requirements
@@ -47,6 +49,8 @@ swift test
 | `/learn <word>` | Add a word to Learning in In My Life (`⌘L` also works on offline Dictionary) |
 | `/theme [name]` | Switch theme live (Native Glass, P2SK8 Cobalt, Catppuccin Mocha, Retro Terminal) |
 | `/usage` | Show Claude and Antigravity usage limits |
+| `/clip [text]` | Clipboard history: `⏎` copies, `⌘D` deletes one, `⌘K` twice clears all, `⌘P` pauses |
+| `/shots` | Recent screenshots: `⏎` copies the image, `⌘⏎` shows it in Finder, `Tab` switches to `/clip` |
 | `/settings` | Open AI provider & In My Life connection settings |
 | `⌘Space` | Toggle launcher |
 | `↑` / `↓` or `⌃P` / `⌃N` | Move selection |

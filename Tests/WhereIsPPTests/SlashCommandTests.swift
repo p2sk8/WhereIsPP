@@ -8,7 +8,7 @@ struct SlashCommandTests {
     func bareSlashListsAll() {
         let actions = SlashCommandParser.parse("/")
         #expect(actions?.count == SlashCommandDefinition.all.count)
-        #expect(actions?.map(\.definition.trigger) == ["/ai", "/chat", "/vocab", "/learn", "/theme", "/usage", "/settings"])
+        #expect(actions?.map(\.definition.trigger) == ["/ai", "/chat", "/vocab", "/learn", "/theme", "/usage", "/clip", "/shots", "/settings"])
     }
 
     @Test("Prefix filters commands cleanly")

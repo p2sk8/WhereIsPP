@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupHotKey()
         setupStatusBar()
         installLocalKeyMonitor()
+        viewModel.clipboard.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -208,6 +209,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return viewModel.handleTab()
         }
 
+        if viewModel.isInClipMode {
+            // Cmd+D deletes the selected item, Cmd+K clears all, Cmd+P pauses
+            if flags == .command && keyCode == kVK_ANSI_D {
+                viewModel.deleteSelectedClip()
+                return true
+            }
+            if flags == .command && keyCode == kVK_ANSI_K {
+                viewModel.clearClips()
+                return true
+            }
+            if flags == .command && keyCode == kVK_ANSI_P {
+                viewModel.toggleClipPause()
+                return true
+            }
+            // Left and right move between screenshots, unless there is search text to move in
+            if viewModel.clipTab == .screenshots && viewModel.query.isEmpty {
+                if keyCode == kVK_LeftArrow || keyCode == kVK_RightArrow {
+                    viewModel.moveClipSelection(keyCode == kVK_RightArrow ? 1 : -1)
+                    return true
+                }
+            }
+        }
+
         // Cmd+K to clear AI chat history
         if flags == .command && keyCode == kVK_ANSI_K && viewModel.isInAIMode {
             viewModel.clearAIChat()
@@ -245,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if let textView = panel.firstResponder as? NSTextView, textView.selectedRange().length > 0 {
                 return false
             }
-            if viewModel.isInAIMode || viewModel.isInVocabMode || viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
+            if viewModel.isInAIMode || viewModel.isInVocabMode || viewModel.isInClipMode || viewModel.expandedDictionary != nil || !viewModel.results.isEmpty {
                 viewModel.copySelected()
                 return true
             }

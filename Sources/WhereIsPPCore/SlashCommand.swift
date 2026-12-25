@@ -7,6 +7,8 @@ public enum SlashCommandKind: String, CaseIterable, Hashable, Sendable {
     case learn
     case theme
     case usage
+    case clip
+    case shots
     case settings
 }
 
@@ -83,6 +85,22 @@ public struct SlashCommandDefinition: Identifiable, Hashable, Sendable {
             subtitle: "See Claude and Antigravity usage limits",
             symbolName: "gauge.with.dots.needle.33percent",
             kind: .usage,
+            expectsArgument: false
+        ),
+        SlashCommandDefinition(
+            trigger: "/clip",
+            title: "/clip",
+            subtitle: "Copy something again from your clipboard history",
+            symbolName: "doc.on.clipboard.fill",
+            kind: .clip,
+            expectsArgument: false
+        ),
+        SlashCommandDefinition(
+            trigger: "/shots",
+            title: "/shots",
+            subtitle: "Copy a recent screenshot",
+            symbolName: "camera.viewfinder",
+            kind: .shots,
             expectsArgument: false
         ),
         SlashCommandDefinition(

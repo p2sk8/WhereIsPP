@@ -8,7 +8,10 @@ import WhereIsPPCore
 final class LauncherViewModel {
     var query: String = "" {
         didSet {
-            if oldValue != query && !isInAIMode && !isInVocabMode {
+            if oldValue != query && isInClipMode {
+                clipIndex = 0
+                clipClearArmed = false
+            } else if oldValue != query && !isInAIMode && !isInVocabMode {
                 expandedDictionary = nil
                 scheduleSearch()
             }
@@ -38,6 +41,14 @@ final class LauncherViewModel {
     var vocabReviewStatus: VocabReviewStatus?
     var vocabLastQuery: String = ""
 
+    // Clipboard history and screenshots state
+    var clipTab: ClipTab?
+    var clipIndex = 0
+    /// True after the first "Clear all", which asks before deleting.
+    var clipClearArmed = false
+    /// nil while the folder is being read.
+    var screenshots: ScreenshotFinder.Result?
+
     // Mascot state
     var currentMascotPose: MascotPose = MascotPose.randomNext(excluding: nil)
     var isPanelVisible: Bool = false
@@ -45,6 +56,9 @@ final class LauncherViewModel {
     let aiSettings: AISettings
     let themeStore: ThemeStore
     let inMyLifeStore: InMyLifeStore
+    let clipboard: ClipboardMonitor
+    @ObservationIgnored let screenshotFinder: () -> ScreenshotFinder
+    @ObservationIgnored var screenshotTask: Task<Void, Never>?
 
     @ObservationIgnored var onRequestHide: (() -> Void)?
     @ObservationIgnored var onPreferredHeightChange: ((CGFloat) -> Void)?
@@ -78,11 +92,15 @@ final class LauncherViewModel {
     init(
         aiSettings: AISettings = AISettings(),
         themeStore: ThemeStore = ThemeStore(),
-        inMyLifeStore: InMyLifeStore = InMyLifeStore()
+        inMyLifeStore: InMyLifeStore = InMyLifeStore(),
+        clipboard: ClipboardMonitor = ClipboardMonitor(),
+        screenshotFinder: @escaping () -> ScreenshotFinder = { ScreenshotFinder() }
     ) {
         self.aiSettings = aiSettings
         self.themeStore = themeStore
         self.inMyLifeStore = inMyLifeStore
+        self.clipboard = clipboard
+        self.screenshotFinder = screenshotFinder
         usage = usageStore.loadAll()
         recentSearches = recentSearchStore.loadAll()
         reindexApps()
@@ -97,7 +115,7 @@ final class LauncherViewModel {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.shallowFiles = scanned
-                if !self.isInAIMode && !self.query.isEmpty {
+                if !self.isInAIMode && !self.isInClipMode && !self.query.isEmpty {
                     self.scheduleSearch()
                 }
             }
@@ -114,7 +132,7 @@ final class LauncherViewModel {
                 self.apps = scanned
                 self.indexedAppCount = scanned.count
                 self.isIndexing = false
-                if !self.isInAIMode {
+                if !self.isInAIMode && !self.isInClipMode {
                     self.scheduleSearch()
                 }
             }
@@ -127,6 +145,7 @@ final class LauncherViewModel {
         isPanelVisible = true
         agentUsage = agentUsageReader.load()
         reindexShallowFiles()
+        clipboard.checkNow()
 
         let shouldReset = SessionResetPolicy.shouldReset(
             lastHiddenAt: lastHiddenAt,
@@ -142,6 +161,7 @@ final class LauncherViewModel {
             isStreamingAI = false
             isInAIMode = false
             isInVocabMode = false
+            leaveClipMode()
             vocabLoading = false
             vocabError = nil
             aiError = nil
@@ -151,9 +171,10 @@ final class LauncherViewModel {
             scheduleSearch()
         } else {
             // Preserve active search, dictionary detail, /vocab, /usage, or /ai view
-            if !isInAIMode && !isInVocabMode && expandedDictionary == nil {
+            if !isInAIMode && !isInVocabMode && !isInClipMode && expandedDictionary == nil {
                 scheduleSearch()
             } else {
+                refreshClipMode()
                 onPreferredHeightChange?(preferredHeight)
             }
         }
@@ -164,6 +185,7 @@ final class LauncherViewModel {
             lastHiddenAt = now
         }
         isPanelVisible = false
+        ThumbnailCache.shared.clear()
     }
 
     var selectedResult: SearchResult? {
@@ -192,7 +214,7 @@ final class LauncherViewModel {
 
     var preferredCardHeight: CGFloat {
         let searchBarHeight: CGFloat = 56
-        if isInAIMode || isInVocabMode {
+        if isInAIMode || isInVocabMode || isInClipMode {
             return searchBarHeight + 370 + 34
         }
         if expandedDictionary != nil {
@@ -300,9 +322,17 @@ final class LauncherViewModel {
 
     // MARK: - Search
 
-    private func scheduleSearch() {
+    func cancelSearchTasks() {
         dictionaryTask?.cancel()
         fileSearchTask?.cancel()
+    }
+
+    func restartSearch() {
+        scheduleSearch()
+    }
+
+    private func scheduleSearch() {
+        cancelSearchTasks()
 
         let currentQuery = query
         if currentQuery.lowercased().contains("/usage") {
@@ -374,7 +404,7 @@ final class LauncherViewModel {
                 guard !Task.isCancelled else { return }
 
                 await MainActor.run {
-                    guard let self, !self.isInAIMode, self.query == currentQuery else { return }
+                    guard let self, !self.isInAIMode, !self.isInClipMode, self.query == currentQuery else { return }
                     let updated = self.searchEngine.merge(
                         instant: self.results,
                         fileResults: rankedFiles,
@@ -401,7 +431,7 @@ final class LauncherViewModel {
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
-                guard let self, !self.isInAIMode, self.query == currentQuery else { return }
+                guard let self, !self.isInAIMode, !self.isInClipMode, self.query == currentQuery else { return }
                 let updated = self.searchEngine.merge(
                     instant: self.results,
                     fileResults: nil,
@@ -431,12 +461,24 @@ final class LauncherViewModel {
     }
 
     func moveSelection(delta: Int) {
+        if clipTab == .screenshots {
+            moveScreenshotRow(delta)
+            return
+        }
+        if isInClipMode {
+            moveClipSelection(delta)
+            return
+        }
         guard !isInAIMode, !isInVocabMode, expandedDictionary == nil, !results.isEmpty else { return }
         let count = results.count
         selectRow((selectedIndex + delta % count + count) % count)
     }
 
     func handleTab() -> Bool {
+        if isInClipMode {
+            toggleClipTab()
+            return true
+        }
         guard !isInAIMode, !isInVocabMode, case .command(let action) = selectedResult else { return false }
         if action.isAutocompleteOnly || action.definition.expectsArgument {
             query = action.definition.trigger + " "
@@ -446,6 +488,11 @@ final class LauncherViewModel {
     }
 
     func activateSelected(alternate: Bool = false) {
+        if isInClipMode {
+            activateClipSelection(alternate: alternate)
+            return
+        }
+
         if isInVocabMode {
             let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
@@ -482,6 +529,10 @@ final class LauncherViewModel {
     }
 
     func activateQuickIndex(_ oneBasedIndex: Int) {
+        if isInClipMode {
+            activateClipSelection(at: oneBasedIndex - 1)
+            return
+        }
         guard !isInAIMode, !isInVocabMode, expandedDictionary == nil else { return }
         let idx = oneBasedIndex - 1
         guard results.indices.contains(idx) else { return }
@@ -621,6 +672,12 @@ final class LauncherViewModel {
 
         case .usage:
             query = "/usage"
+
+        case .clip:
+            enterClipMode(.history, search: action.argument)
+
+        case .shots:
+            enterClipMode(.screenshots, search: action.argument)
 
         case .settings:
             onRequestHide?()
@@ -907,6 +964,11 @@ final class LauncherViewModel {
     // MARK: - Copy & Escape
 
     func copySelected() {
+        if isInClipMode {
+            activateClipSelection(dismiss: false)
+            return
+        }
+
         if isInVocabMode {
             if let first = vocabWords.first {
                 copyVocabWord(first)
@@ -950,7 +1012,9 @@ final class LauncherViewModel {
     }
 
     func handleEscape() {
-        if isInVocabMode {
+        if isInClipMode {
+            exitClipMode()
+        } else if isInVocabMode {
             exitVocabMode()
         } else if isInAIMode {
             if isStreamingAI {
@@ -988,10 +1052,11 @@ final class LauncherViewModel {
     }
 
     private func copyToClipboard(_ text: String, label: String, dismissAfter: Bool = false) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        clipboard.copy(text: text)
+        showToast(label, dismissAfter: dismissAfter)
+    }
 
+    func showToast(_ label: String, dismissAfter: Bool = false) {
         toastTask?.cancel()
         toastMessage = label
         if dismissAfter {

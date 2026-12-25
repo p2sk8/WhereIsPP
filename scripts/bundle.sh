@@ -67,6 +67,10 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>WhereIsPP shows your files in search and your recent screenshots.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>WhereIsPP shows your files in search and your recent screenshots.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

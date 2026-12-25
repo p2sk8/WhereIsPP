@@ -21,6 +21,10 @@ final class IconCache {
         return image
     }
 
+    func icon(forBundleID bundleID: String) -> NSImage? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).map { icon(for: $0.path) }
+    }
+
     func clear() {
         cache.removeAllObjects()
     }
