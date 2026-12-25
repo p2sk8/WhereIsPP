@@ -307,7 +307,7 @@ struct LauncherView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(viewModel.results.enumerated()), id: \.element.id) { index, item in
                         if shouldShowSectionHeader(at: index) {
-                            sectionHeader(for: item)
+                            sectionHeader(for: item, at: index)
                         }
 
                         rowView(for: item, index: index, isSelected: index == viewModel.selectedIndex)
@@ -335,7 +335,7 @@ struct LauncherView: View {
 
     private func shouldShowSectionHeader(at index: Int) -> Bool {
         if viewModel.isShowingRecentApps {
-            return index == 0
+            return viewModel.isHomeSectionStart(index)
         }
         let current = viewModel.results[index]
         switch current {
@@ -376,10 +376,10 @@ struct LauncherView: View {
         }
     }
 
-    private func sectionHeader(for item: SearchResult) -> some View {
+    private func sectionHeader(for item: SearchResult, at index: Int) -> some View {
         let title: String = {
             if viewModel.isShowingRecentApps {
-                return "Recent"
+                return index < viewModel.mostUsedCount ? "Most used" : "Recent"
             }
             switch item {
             case .command: return "Commands"

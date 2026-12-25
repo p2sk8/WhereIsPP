@@ -4,18 +4,22 @@ public struct SearchEngine: Sendable {
     public let maxAppResults: Int
     public let maxSettingsResults: Int
     public let maxFileResults: Int
+    /// Total rows on the empty search page, including the most used ones.
     public let maxRecentApps: Int
+    public let maxMostUsed: Int
 
     public init(
         maxAppResults: Int = 8,
         maxSettingsResults: Int = 4,
         maxFileResults: Int = 6,
-        maxRecentApps: Int = 7
+        maxRecentApps: Int = 8,
+        maxMostUsed: Int = 4
     ) {
         self.maxAppResults = maxAppResults
         self.maxSettingsResults = maxSettingsResults
         self.maxFileResults = maxFileResults
         self.maxRecentApps = maxRecentApps
+        self.maxMostUsed = maxMostUsed
     }
 
     /// Computes immediate synchronous results (slash commands, calculator, apps, System Settings panes, and shallow-indexed files).
@@ -31,7 +35,8 @@ public struct SearchEngine: Sendable {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if trimmed.isEmpty {
-            return recentItems(apps: apps, files: files, usage: usage, recentSearches: recentSearches)
+            let home = homeSections(apps: apps, files: files, usage: usage, recentSearches: recentSearches, now: now)
+            return home.mostUsed + home.recent
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
@@ -48,10 +53,11 @@ public struct SearchEngine: Sendable {
         let matchedSettings = matchSettings(query: trimmed, usage: usage, now: now)
         let matchedFiles = matchFiles(query: trimmed, candidates: files, usage: usage, now: now)
 
-        let topAppScore = matchedApps.first.flatMap { item -> Int? in
+        // Apps are ordered by use within a match tier, so the best score may not be on the first row
+        let topAppScore = matchedApps.compactMap { item -> Int? in
             if case .app(_, let score) = item { return score }
             return nil
-        } ?? 0
+        }.max() ?? 0
         let topSettingScore = matchedSettings.first.flatMap { item -> Int? in
             if case .setting(_, let score) = item { return score }
             return nil
@@ -81,7 +87,8 @@ public struct SearchEngine: Sendable {
     ) -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return recentItems(apps: apps, files: [], usage: usage, recentSearches: [])
+            let home = homeSections(apps: apps, files: [], usage: usage, recentSearches: [], now: now)
+            return home.mostUsed + home.recent
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
@@ -193,23 +200,25 @@ public struct SearchEngine: Sendable {
         return actions.map { .command($0) }
     }
 
-    private func recentItems(
+    /// Rows for an empty search: items opened at least twice, most used first, then other recent activity, newest first.
+    public func homeSections(
         apps: [AppItem],
         files: [FileItem],
         usage: [String: AppUsageRecord],
-        recentSearches: [RecentSearchItem]
-    ) -> [SearchResult] {
-        var dated: [(SearchResult, Date)] = []
+        recentSearches: [RecentSearchItem],
+        now: Date = Date()
+    ) -> (mostUsed: [SearchResult], recent: [SearchResult]) {
+        var opened: [(result: SearchResult, record: AppUsageRecord)] = []
 
         for app in apps {
             if let record = usage[app.path] {
-                dated.append((.app(app, score: 0), record.lastLaunched))
+                opened.append((.app(app, score: 0), record))
             }
         }
 
         for pane in SystemSettingsCatalog.allPanes {
             if let record = usage[pane.urlString] {
-                dated.append((.setting(pane, score: 0), record.lastLaunched))
+                opened.append((.setting(pane, score: 0), record))
             }
         }
 
@@ -217,7 +226,7 @@ public struct SearchEngine: Sendable {
         for file in files {
             if let record = usage[file.path] {
                 seenFilePaths.insert(file.path)
-                dated.append((.file(file, score: 0), record.lastLaunched))
+                opened.append((.file(file, score: 0), record))
             }
         }
 
@@ -235,15 +244,23 @@ public struct SearchEngine: Sendable {
             guard fm.fileExists(atPath: path, isDirectory: &isDir) else { continue }
             let url = URL(fileURLWithPath: path)
             let item = FileItem(name: url.lastPathComponent, path: path, isDirectory: isDir.boolValue)
-            dated.append((.file(item, score: 0), record.lastLaunched))
+            opened.append((.file(item, score: 0), record))
         }
 
-        for recent in recentSearches {
-            dated.append((.recentSearch(recent), recent.timestamp))
-        }
+        let mostUsed = opened
+            .filter { $0.record.launchCount >= 2 }
+            .sorted { FuzzyMatcher.isMoreUsed($0.record, $1.record, now: now) ?? false }
+            .prefix(maxMostUsed)
+            .map(\.result)
 
+        let shownIDs = Set(mostUsed.map(\.id))
+        var dated = opened
+            .filter { !shownIDs.contains($0.result.id) }
+            .map { ($0.result, $0.record.lastLaunched) }
+        dated += recentSearches.map { (.recentSearch($0), $0.timestamp) }
         dated.sort { $0.1 > $1.1 }
-        return Array(dated.prefix(maxRecentApps).map(\.0))
+
+        return (mostUsed, dated.prefix(max(0, maxRecentApps - mostUsed.count)).map(\.0))
     }
 
     private func matchApps(
@@ -252,24 +269,22 @@ public struct SearchEngine: Sendable {
         usage: [String: AppUsageRecord],
         now: Date
     ) -> [SearchResult] {
-        var scored: [(AppItem, Int)] = []
+        var scored: [(app: AppItem, rank: (base: Int, total: Int, usage: AppUsageRecord?))] = []
         scored.reserveCapacity(16)
 
         for app in apps {
             if let baseScore = FuzzyMatcher.match(query: query, target: app.name) {
                 let bonus = FuzzyMatcher.frecencyBonus(for: usage[app.path], now: now)
-                scored.append((app, baseScore + bonus))
+                scored.append((app, (baseScore, baseScore + bonus, usage[app.path])))
             }
         }
 
         scored.sort { lhs, rhs in
-            if lhs.1 != rhs.1 {
-                return lhs.1 > rhs.1
-            }
-            return lhs.0.name.localizedCaseInsensitiveCompare(rhs.0.name) == .orderedAscending
+            FuzzyMatcher.ranksHigher(lhs.rank, rhs.rank, now: now)
+                ?? (lhs.app.name.localizedCaseInsensitiveCompare(rhs.app.name) == .orderedAscending)
         }
 
-        return scored.prefix(maxAppResults).map { SearchResult.app($0.0, score: $0.1) }
+        return scored.prefix(maxAppResults).map { SearchResult.app($0.app, score: $0.rank.total) }
     }
 
     private func matchSettings(

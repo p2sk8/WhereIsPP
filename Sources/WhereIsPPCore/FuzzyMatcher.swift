@@ -81,27 +81,68 @@ public struct FuzzyMatcher: Sendable {
         return max(100, score)
     }
 
+    /// Groups a base score from `match` by kind: exact name, name prefix, word start, then anything looser.
+    static func matchTier(_ baseScore: Int) -> Int {
+        switch baseScore {
+        case 10_000...: return 3
+        case 5_500...: return 2
+        case 2_201...: return 1
+        default: return 0
+        }
+    }
+
+    /// Whether the left match ranks above the right one, or `nil` if tier, use and score all tie.
+    /// Among equally good kinds of match, the most used item wins, then the last opened.
+    static func ranksHigher(
+        _ lhs: (base: Int, total: Int, usage: AppUsageRecord?),
+        _ rhs: (base: Int, total: Int, usage: AppUsageRecord?),
+        now: Date
+    ) -> Bool? {
+        let lhsTier = matchTier(lhs.base)
+        let rhsTier = matchTier(rhs.base)
+        if lhsTier != rhsTier { return lhsTier > rhsTier }
+
+        if let byUse = isMoreUsed(lhs.usage, rhs.usage, now: now) { return byUse }
+
+        if lhs.total != rhs.total { return lhs.total > rhs.total }
+        return nil
+    }
+
+    /// Compares by open count, weighted so recent opens count more, then by last opened. `nil` if both tie.
+    static func isMoreUsed(_ lhs: AppUsageRecord?, _ rhs: AppUsageRecord?, now: Date) -> Bool? {
+        let lhsUse = weightedUse(lhs, now: now)
+        let rhsUse = weightedUse(rhs, now: now)
+        if lhsUse != rhsUse { return lhsUse > rhsUse }
+
+        let lhsOpened = lhs?.lastLaunched ?? .distantPast
+        let rhsOpened = rhs?.lastLaunched ?? .distantPast
+        if lhsOpened != rhsOpened { return lhsOpened > rhsOpened }
+        return nil
+    }
+
+    /// Open count times recency. Unlike `frecencyBonus` it has no upper limit, so heavily used items still differ.
+    private static func weightedUse(_ usage: AppUsageRecord?, now: Date) -> Double {
+        guard let usage else { return 0 }
+        return Double(usage.launchCount) * recencyMultiplier(for: usage, now: now)
+    }
+
     /// Computes a frecency score bonus based on launch frequency and recency.
     public static func frecencyBonus(for usage: AppUsageRecord?, now: Date = Date()) -> Int {
         guard let usage, usage.launchCount > 0 else { return 0 }
 
-        let hoursAgo = max(0, now.timeIntervalSince(usage.lastLaunched) / 3600.0)
-        let recencyMultiplier: Double
-        switch hoursAgo {
-        case ..<4:
-            recencyMultiplier = 1.0
-        case ..<24:
-            recencyMultiplier = 0.8
-        case ..<168: // 7 days
-            recencyMultiplier = 0.55
-        case ..<720: // 30 days
-            recencyMultiplier = 0.3
-        default:
-            recencyMultiplier = 0.15
-        }
-
         let frequencyFactor = min(10.0, log2(Double(usage.launchCount) + 1.0) * 3.0)
-        return Int((frequencyFactor * recencyMultiplier * 120.0).rounded())
+        return Int((frequencyFactor * recencyMultiplier(for: usage, now: now) * 120.0).rounded())
+    }
+
+    private static func recencyMultiplier(for usage: AppUsageRecord, now: Date) -> Double {
+        let hoursAgo = max(0, now.timeIntervalSince(usage.lastLaunched) / 3600.0)
+        switch hoursAgo {
+        case ..<4: return 1.0
+        case ..<24: return 0.8
+        case ..<168: return 0.55 // 7 days
+        case ..<720: return 0.3 // 30 days
+        default: return 0.15
+        }
     }
 
     private static func isSeparator(_ ch: Character) -> Bool {

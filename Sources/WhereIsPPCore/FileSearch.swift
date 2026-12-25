@@ -341,7 +341,7 @@ public enum FileRanker: Sendable {
             .split(whereSeparator: { $0.isWhitespace })
             .map(String.init)
 
-        var scored: [(FileItem, Int)] = []
+        var scored: [(file: FileItem, rank: (base: Int, total: Int, usage: AppUsageRecord?))] = []
         scored.reserveCapacity(uniqueByPath.count)
 
         for item in uniqueByPath.values {
@@ -369,17 +369,15 @@ public enum FileRanker: Sendable {
                 }
             }
             total += FuzzyMatcher.frecencyBonus(for: usage[item.path], now: now)
-            scored.append((item, total))
+            scored.append((item, (base, total, usage[item.path])))
         }
 
         scored.sort { lhs, rhs in
-            if lhs.1 != rhs.1 {
-                return lhs.1 > rhs.1
-            }
-            return lhs.0.name.localizedCaseInsensitiveCompare(rhs.0.name) == .orderedAscending
+            FuzzyMatcher.ranksHigher(lhs.rank, rhs.rank, now: now)
+                ?? (lhs.file.name.localizedCaseInsensitiveCompare(rhs.file.name) == .orderedAscending)
         }
 
-        return Array(scored.prefix(limit))
+        return scored.prefix(limit).map { ($0.file, $0.rank.total) }
     }
 
     private static func matchScore(query: String, tokens: [String], item: FileItem) -> Int? {

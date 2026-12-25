@@ -83,7 +83,7 @@ struct SearchEngineTests {
     func emptyQueryShowsRecentApps() {
         let now = Date()
         let usage: [String: AppUsageRecord] = [
-            "/Applications/Safari.app": AppUsageRecord(launchCount: 2, lastLaunched: now.addingTimeInterval(-3600)),
+            "/Applications/Safari.app": AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-3600)),
             "/System/Applications/Utilities/Terminal.app": AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-60))
         ]
 
@@ -103,7 +103,7 @@ struct SearchEngineTests {
         let now = Date()
         let file = FileItem(name: "in-my-life", path: "/Users/tester/github/in-my-life", isDirectory: true)
         let usage: [String: AppUsageRecord] = [
-            "/Applications/Safari.app": AppUsageRecord(launchCount: 2, lastLaunched: now.addingTimeInterval(-300)),
+            "/Applications/Safari.app": AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-300)),
             "x-apple.systempreferences:com.apple.Displays-Settings.extension": AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-120)),
             file.path: AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-60))
         ]
@@ -125,6 +125,43 @@ struct SearchEngineTests {
         if case .file(let f, _) = results[1] { #expect(f.name == "in-my-life") } else { Issue.record("Expected recent file second") }
         if case .setting(let s, _) = results[2] { #expect(s.id == "displays") } else { Issue.record("Expected recent setting third") }
         if case .app(let a, _) = results[3] { #expect(a.name == "Safari") } else { Issue.record("Expected recent app fourth") }
+    }
+
+    @Test("Most used app comes first among equally good matches, then last opened")
+    func mostUsedAppWinsWithinMatchTier() {
+        let now = Date()
+        let weather = AppItem(name: "Weather", path: "/System/Applications/Weather.app")
+        let wezterm = AppItem(name: "WezTerm", path: "/Applications/WezTerm.app")
+        let browser = AppItem(name: "Brave Web", path: "/Applications/Brave Web.app")
+
+        func names(_ query: String, weatherOpens: Int, weztermOpens: Int) -> [String] {
+            let usage: [String: AppUsageRecord] = [
+                weather.path: AppUsageRecord(launchCount: weatherOpens, lastLaunched: now.addingTimeInterval(-60)),
+                wezterm.path: AppUsageRecord(launchCount: weztermOpens, lastLaunched: now.addingTimeInterval(-50)),
+                browser.path: AppUsageRecord(launchCount: 99, lastLaunched: now)
+            ]
+            return SearchEngine().instantResults(query: query, apps: [weather, browser, wezterm], usage: usage, now: now)
+                .compactMap { if case .app(let app, _) = $0 { return app.name } else { return nil } }
+        }
+
+        // A looser match never jumps above the prefix matches, however much it is used
+        #expect(names("we", weatherOpens: 2, weztermOpens: 2) == ["WezTerm", "Weather", "Brave Web"])
+        #expect(names("we", weatherOpens: 40, weztermOpens: 20) == ["Weather", "WezTerm", "Brave Web"])
+        #expect(names("weather", weatherOpens: 1, weztermOpens: 20).first == "Weather")
+    }
+
+    @Test("Empty query lists most used items first, then recent ones without repeats")
+    func homeSectionsSplitMostUsedAndRecent() {
+        let now = Date()
+        let usage: [String: AppUsageRecord] = [
+            sampleApps[0].path: AppUsageRecord(launchCount: 20, lastLaunched: now.addingTimeInterval(-300)),
+            sampleApps[1].path: AppUsageRecord(launchCount: 3, lastLaunched: now.addingTimeInterval(-60)),
+            sampleApps[2].path: AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-10))
+        ]
+        let home = SearchEngine().homeSections(apps: sampleApps, files: [], usage: usage, recentSearches: [], now: now)
+
+        #expect(home.mostUsed.map(\.id) == ["app:\(sampleApps[0].id)", "app:\(sampleApps[1].id)"])
+        #expect(home.recent.map(\.id) == ["app:\(sampleApps[2].id)"])
     }
 
     @Test("RecentSearchStore deduplicates case-insensitively and caps list")

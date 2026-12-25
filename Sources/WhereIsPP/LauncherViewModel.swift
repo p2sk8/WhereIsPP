@@ -56,7 +56,7 @@ final class LauncherViewModel {
     @ObservationIgnored private let usageStore = UsageStore()
     @ObservationIgnored private let recentSearchStore = RecentSearchStore()
     @ObservationIgnored private let agentUsageReader = AgentUsageReader()
-    @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxSettingsResults: 4, maxFileResults: 6, maxRecentApps: 7)
+    @ObservationIgnored private let searchEngine = SearchEngine(maxAppResults: 8, maxSettingsResults: 4, maxFileResults: 6, maxRecentApps: 8, maxMostUsed: 4)
     @ObservationIgnored private let dictionaryProvider = SystemDictionaryProvider()
     @ObservationIgnored private let aiClient = AIClient()
     @ObservationIgnored private let inMyLifeClient = InMyLifeMCPClient()
@@ -175,6 +175,13 @@ final class LauncherViewModel {
         AgentUsageReader.summary(agentUsage)
     }
 
+    /// How many of the first rows on the empty search page belong to "Most used"; the rest are "Recent".
+    private(set) var mostUsedCount = 0
+
+    func isHomeSectionStart(_ index: Int) -> Bool {
+        index == 0 || index == mostUsedCount
+    }
+
     var isShowingRecentApps: Bool {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !results.isEmpty
     }
@@ -209,10 +216,9 @@ final class LauncherViewModel {
 
         let unifiedRecent = isShowingRecentApps
 
-        for item in results {
+        for (index, item) in results.enumerated() {
             if unifiedRecent {
-                if !hasRecent {
-                    hasRecent = true
+                if isHomeSectionStart(index) {
                     contentHeight += 24
                 }
                 switch item {
@@ -301,6 +307,19 @@ final class LauncherViewModel {
         let currentQuery = query
         if currentQuery.lowercased().contains("/usage") {
             agentUsage = agentUsageReader.load()
+        }
+        if currentQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let home = searchEngine.homeSections(
+                apps: apps,
+                files: shallowFiles,
+                usage: usage,
+                recentSearches: recentSearches
+            )
+            let queryChanged = resultsQuery != currentQuery
+            resultsQuery = currentQuery
+            mostUsedCount = home.mostUsed.count
+            showResults(home.mostUsed + home.recent, queryChanged: queryChanged)
+            return
         }
         let instant = searchEngine.instantResults(
             query: currentQuery,
