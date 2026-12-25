@@ -927,11 +927,17 @@ struct LauncherView: View {
                                     .foregroundStyle(palette.errorColor)
                                     .textSelection(.enabled)
 
-                                Button("Open AI Settings") {
-                                    viewModel.openAISettingsFromPanel()
+                                if let retry = viewModel.aiRetry {
+                                    Button("Try Again", action: retry)
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                } else {
+                                    Button("Open AI Settings") {
+                                        viewModel.openAISettingsFromPanel()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1058,11 +1064,17 @@ struct LauncherView: View {
                                 .foregroundStyle(palette.errorColor)
                                 .textSelection(.enabled)
 
-                            Button("Open In My Life Settings") {
-                                viewModel.openInMyLifeSettingsFromPanel()
+                            if let retry = viewModel.vocabRetry {
+                                Button("Try Again", action: retry)
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                            } else {
+                                Button("Open In My Life Settings") {
+                                    viewModel.openInMyLifeSettingsFromPanel()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)

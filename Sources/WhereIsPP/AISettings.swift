@@ -15,9 +15,11 @@ final class AISettings {
     }
 
     var models: [AIProvider: String] = [:]
-    private(set) var keyVersion: Int = 0
+    private var savedKeys: [AIProvider: Bool] = [:]
+    @ObservationIgnored private let vault: SecretVault
 
-    init() {
+    init(vault: SecretVault = .app) {
+        self.vault = vault
         let saved = UserDefaults.standard.string(forKey: Self.providerKey)
         self.selectedProvider = saved.flatMap(AIProvider.init(rawValue:)) ?? .gemini
 
@@ -27,6 +29,7 @@ final class AISettings {
             loadedModels[provider] = (stored?.isEmpty == false) ? stored! : provider.defaultModel
         }
         self.models = loadedModels
+        Task { await refreshSavedKeys() }
     }
 
     func model(for provider: AIProvider) -> String {
@@ -45,23 +48,40 @@ final class AISettings {
         setModel(provider.defaultModel, for: provider)
     }
 
-    func apiKey(for provider: AIProvider) -> String? {
-        _ = keyVersion
-        return KeychainStore.load(for: provider)
+    /// Whether a key is saved. nil until the keychain has answered.
+    func hasAPIKey(for provider: AIProvider) -> Bool? {
+        savedKeys[provider]
     }
 
-    func hasAPIKey(for provider: AIProvider) -> Bool {
-        _ = keyVersion
-        return KeychainStore.hasKey(for: provider)
+    /// Looks only whether keys exist, so macOS does not ask the user for anything.
+    func refreshSavedKeys() async {
+        for provider in AIProvider.allCases {
+            savedKeys[provider] = try? await vault.exists(Self.secretID(provider))
+        }
     }
 
-    func saveAPIKey(_ key: String, for provider: AIProvider) throws {
-        try KeychainStore.save(apiKey: key, for: provider)
-        keyVersion += 1
+    /// Reads the key. macOS may ask the user for permission here.
+    func apiKey(for provider: AIProvider) async throws -> String? {
+        let data = try await vault.read(Self.secretID(provider))
+        return data.flatMap { String(data: $0, encoding: .utf8) }.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    func deleteAPIKey(for provider: AIProvider) throws {
-        try KeychainStore.delete(for: provider)
-        keyVersion += 1
+    func allowAskingAgain(for provider: AIProvider) {
+        vault.allowAskingAgain(Self.secretID(provider))
+    }
+
+    func saveAPIKey(_ key: String, for provider: AIProvider) async throws {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await vault.write(Data(trimmed.utf8), for: Self.secretID(provider))
+        savedKeys[provider] = true
+    }
+
+    func deleteAPIKey(for provider: AIProvider) async throws {
+        try await vault.delete(Self.secretID(provider))
+        savedKeys[provider] = false
+    }
+
+    private static func secretID(_ provider: AIProvider) -> SecretID {
+        SecretID(service: "com.personal.whereispp.apikeys", account: provider.rawValue)
     }
 }

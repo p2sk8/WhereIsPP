@@ -31,12 +31,15 @@ final class LauncherViewModel {
     var isInAIMode: Bool = false
     var aiMessages: [AIMessage] = []
     var isStreamingAI: Bool = false
-    var aiError: String?
+    var aiError: String? { didSet { if aiError == nil { aiRetry = nil } } }
+    /// Set when macOS refused the keychain, so the user can choose to be asked again.
+    var aiRetry: (() -> Void)?
 
     // In My Life Vocabulary state
     var isInVocabMode: Bool = false
     var vocabLoading: Bool = false
-    var vocabError: String?
+    var vocabError: String? { didSet { if vocabError == nil { vocabRetry = nil } } }
+    var vocabRetry: (() -> Void)?
     var vocabWords: [VocabWord] = []
     var vocabReviewStatus: VocabReviewStatus?
     var vocabLastQuery: String = ""
@@ -139,7 +142,7 @@ final class LauncherViewModel {
         }
     }
 
-    func prepareForDisplay(now: Date = Date()) {
+    func prepareForDisplay(now: Date = Date(), keepSession: Bool = false) {
         toastMessage = nil
         currentMascotPose = MascotPose.randomNext(excluding: currentMascotPose)
         isPanelVisible = true
@@ -147,7 +150,7 @@ final class LauncherViewModel {
         reindexShallowFiles()
         clipboard.checkNow()
 
-        let shouldReset = SessionResetPolicy.shouldReset(
+        let shouldReset = !keepSession && SessionResetPolicy.shouldReset(
             lastHiddenAt: lastHiddenAt,
             now: now,
             timeout: themeStore.sessionResetTimeout
@@ -709,7 +712,7 @@ final class LauncherViewModel {
 
         if let prompt = initialPrompt, !prompt.isEmpty {
             sendAIMessage(prompt)
-        } else if !aiSettings.hasAPIKey(for: aiSettings.selectedProvider) {
+        } else if aiSettings.hasAPIKey(for: aiSettings.selectedProvider) == false {
             aiError = AIClientError.missingAPIKey(aiSettings.selectedProvider).localizedDescription
         }
     }
@@ -723,19 +726,37 @@ final class LauncherViewModel {
 
         let provider = aiSettings.selectedProvider
         let model = aiSettings.model(for: provider)
-        guard let apiKey = aiSettings.apiKey(for: provider), !apiKey.isEmpty else {
-            aiError = AIClientError.missingAPIKey(provider).localizedDescription
-            return
-        }
 
-        aiMessages.append(AIMessage(role: .user, content: trimmed))
+        let question = AIMessage(role: .user, content: trimmed)
+        aiMessages.append(question)
         let historyToSend = aiMessages
         let assistantId = UUID()
         aiMessages.append(AIMessage(id: assistantId, role: .assistant, content: ""))
         isStreamingAI = true
 
         let client = aiClient
+        let aiSettings = self.aiSettings
         aiTask = Task { [weak self] in
+            let apiKey: String
+            do {
+                guard let key = try await aiSettings.apiKey(for: provider) else {
+                    throw AIClientError.missingAPIKey(provider)
+                }
+                apiKey = key
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.isStreamingAI = false
+                self.aiMessages.removeAll { $0.id == assistantId || $0.id == question.id }
+                self.aiError = error.localizedDescription
+                if error as? SecretError == .notAllowed {
+                    self.aiRetry = { [weak self] in
+                        aiSettings.allowAskingAgain(for: provider)
+                        self?.sendAIMessage(trimmed)
+                    }
+                }
+                return
+            }
+            guard !Task.isCancelled else { return }
             do {
                 let stream = client.streamResponse(
                     provider: provider,
@@ -863,6 +884,7 @@ final class LauncherViewModel {
                 if Task.isCancelled { return }
                 self.vocabLoading = false
                 self.vocabError = error.localizedDescription
+                self.offerVocabRetry(after: error) { $0.runVocabLookup(trimmed) }
             }
         }
     }
@@ -921,11 +943,30 @@ final class LauncherViewModel {
                 self.vocabLoading = false
                 if self.isInVocabMode {
                     self.vocabError = error.localizedDescription
+                    self.offerVocabRetry(after: error) {
+                        $0.saveWordToInMyLife(word: cleaned, status: status, explicitMeaning: explicitMeaning)
+                    }
+                } else if error as? SecretError == .notAllowed {
+                    // A short message has no room for "Try again", so show the vocabulary view.
+                    self.enterVocabMode(initialQuery: nil)
+                    self.vocabError = error.localizedDescription
+                    self.offerVocabRetry(after: error) {
+                        $0.saveWordToInMyLife(word: cleaned, status: status, explicitMeaning: explicitMeaning)
+                    }
                 } else {
                     self.toastMessage = error.localizedDescription
                     self.scheduleToastClear()
                 }
             }
+        }
+    }
+
+    private func offerVocabRetry(after error: Error, _ action: @escaping (LauncherViewModel) -> Void) {
+        guard error as? SecretError == .notAllowed else { return }
+        vocabRetry = { [weak self] in
+            guard let self else { return }
+            self.inMyLifeStore.allowAskingAgain()
+            action(self)
         }
     }
 
@@ -940,7 +981,7 @@ final class LauncherViewModel {
         }
 
         guard let entry = targetEntry else { return false }
-        if !inMyLifeStore.isConnected {
+        if inMyLifeStore.isConnected == false {
             toastMessage = "Connect In My Life in /settings first"
             scheduleToastClear()
             return true

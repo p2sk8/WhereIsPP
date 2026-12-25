@@ -17,8 +17,8 @@ struct InMyLifeOAuthSession: Codable, Sendable {
 @Observable
 final class InMyLifeStore {
     private static let urlDefaultsKey = "com.personal.whereispp.inmylife.url.v1"
-    private static let keychainService = "com.personal.whereispp.inmylife.v1"
-    private static let keychainAccount = "oauth-session"
+    private static let hostDefaultsKey = "com.personal.whereispp.inmylife.host.v1"
+    private static let secretID = SecretID(service: "com.personal.whereispp.inmylife.v1", account: "oauth-session")
 
     var baseURLString: String {
         didSet {
@@ -29,45 +29,64 @@ final class InMyLifeStore {
     var isConnecting: Bool = false
     var statusMessage: String?
     var isErrorStatus: Bool = false
-    private(set) var sessionVersion: Int = 0
+    /// Whether a login is saved. nil until the keychain has answered.
+    private(set) var isConnected: Bool?
+    private(set) var connectedEndpointHost: String?
 
+    @ObservationIgnored private let vault: SecretVault
+    @ObservationIgnored private var credentialsTask: Task<(endpoint: URL, accessToken: String), Error>?
     @ObservationIgnored private var activeLoopback: OAuthLoopbackServer?
     @ObservationIgnored private var connectTask: Task<Void, Never>?
 
-    init() {
+    init(vault: SecretVault = .app) {
+        self.vault = vault
         self.baseURLString = UserDefaults.standard.string(forKey: Self.urlDefaultsKey) ?? ""
+        self.connectedEndpointHost = UserDefaults.standard.string(forKey: Self.hostDefaultsKey)
+        // Looks only whether a login exists, so macOS does not ask the user for anything.
+        Task { isConnected = try? await vault.exists(Self.secretID) }
     }
 
-    var isConnected: Bool {
-        _ = sessionVersion
-        return loadSession() != nil
-    }
-
-    var connectedEndpointHost: String? {
-        _ = sessionVersion
-        guard let session = loadSession(), let url = URL(string: session.mcpEndpoint) else { return nil }
-        return url.host
-    }
-
-    func loadSession() -> InMyLifeOAuthSession? {
-        guard let data = KeychainStore.loadData(service: Self.keychainService, account: Self.keychainAccount) else {
+    /// Reads the login. macOS may ask the user for permission here.
+    private func loadSession() async throws -> InMyLifeOAuthSession? {
+        guard let data = try await vault.read(Self.secretID),
+              let session = try? JSONDecoder().decode(InMyLifeOAuthSession.self, from: data) else {
             return nil
         }
-        return try? JSONDecoder().decode(InMyLifeOAuthSession.self, from: data)
+        didUse(session)
+        return session
     }
 
-    private func saveSession(_ session: InMyLifeOAuthSession) throws {
+    private func saveSession(_ session: InMyLifeOAuthSession, keepIfFailed: Bool = false) async throws {
         let data = try JSONEncoder().encode(session)
-        try KeychainStore.saveData(data, service: Self.keychainService, account: Self.keychainAccount)
-        sessionVersion += 1
+        try await vault.write(data, for: Self.secretID, keepIfFailed: keepIfFailed)
+        didUse(session)
+    }
+
+    private func didUse(_ session: InMyLifeOAuthSession) {
+        isConnected = true
+        connectedEndpointHost = URL(string: session.mcpEndpoint)?.host
+        UserDefaults.standard.set(connectedEndpointHost, forKey: Self.hostDefaultsKey)
+    }
+
+    func allowAskingAgain() {
+        vault.allowAskingAgain(Self.secretID)
     }
 
     func disconnect() {
         cancelConnect()
-        try? KeychainStore.deleteData(service: Self.keychainService, account: Self.keychainAccount)
-        sessionVersion += 1
-        statusMessage = "Disconnected from In My Life."
-        isErrorStatus = false
+        Task {
+            do {
+                try await vault.delete(Self.secretID)
+                isConnected = false
+                connectedEndpointHost = nil
+                UserDefaults.standard.removeObject(forKey: Self.hostDefaultsKey)
+                statusMessage = "Disconnected from In My Life."
+                isErrorStatus = false
+            } catch {
+                statusMessage = error.localizedDescription
+                isErrorStatus = true
+            }
+        }
     }
 
     func cancelConnect() {
@@ -79,8 +98,19 @@ final class InMyLifeStore {
     }
 
     /// Returns a valid (auto-refreshed if needed) MCP endpoint and access token.
+    /// Calls made at the same time share one answer, so a login is never refreshed twice at once.
     func validCredentials() async throws -> (endpoint: URL, accessToken: String) {
-        guard var session = loadSession() else {
+        if let running = credentialsTask { return try await running.value }
+        let task = Task {
+            defer { credentialsTask = nil }
+            return try await loadCredentials()
+        }
+        credentialsTask = task
+        return try await task.value
+    }
+
+    private func loadCredentials() async throws -> (endpoint: URL, accessToken: String) {
+        guard var session = try await loadSession() else {
             throw InMyLifeError.notConnected
         }
         guard let mcpURL = URL(string: session.mcpEndpoint) else {
@@ -103,7 +133,8 @@ final class InMyLifeStore {
                 session.refreshToken = nextRefresh
             }
             session.expiresAt = Date().addingTimeInterval(TimeInterval(refreshed.expiresIn ?? 3600))
-            try? saveSession(session)
+            // The old refresh token may no longer work, so the new login is used even if saving fails.
+            try? await saveSession(session, keepIfFailed: true)
         }
 
         return (mcpURL, session.accessToken)
@@ -128,7 +159,7 @@ final class InMyLifeStore {
             guard let self else { return }
             do {
                 let session = try await self.runOAuthFlow(mcpURL: mcpURL)
-                try self.saveSession(session)
+                try await self.saveSession(session)
                 self.isConnecting = false
                 self.statusMessage = "Connected to \(mcpURL.host ?? mcpURL.absoluteString)."
                 self.isErrorStatus = false

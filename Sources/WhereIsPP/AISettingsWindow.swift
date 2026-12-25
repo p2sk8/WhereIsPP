@@ -127,6 +127,7 @@ private struct AISettingsTabView: View {
 
     @State private var modelText: String = ""
     @State private var apiKeyInput: String = ""
+    private var hasKey: Bool? { settings.hasAPIKey(for: settings.selectedProvider) }
     @State private var statusMessage: String?
     @State private var isErrorStatus: Bool = false
 
@@ -175,13 +176,15 @@ private struct AISettingsTabView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Label(
-                        settings.hasAPIKey(for: settings.selectedProvider) ? "Saved in Keychain" : "Not set",
-                        systemImage: settings.hasAPIKey(for: settings.selectedProvider)
+                        hasKey == nil ? "Checking…" : hasKey == true ? "Saved in Keychain" : "Not set",
+                        systemImage: hasKey == nil
+                            ? "circle.dashed"
+                            : hasKey == true
                             ? "checkmark.shield.fill"
                             : "exclamationmark.triangle.fill"
                     )
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(settings.hasAPIKey(for: settings.selectedProvider) ? Color.green : Color.orange)
+                    .foregroundStyle(hasKey == nil ? Color.secondary : hasKey == true ? Color.green : Color.orange)
                 }
 
                 HStack(spacing: 8) {
@@ -208,7 +211,7 @@ private struct AISettingsTabView: View {
 
                     Spacer()
 
-                    if settings.hasAPIKey(for: settings.selectedProvider) {
+                    if hasKey == true {
                         Button("Remove Key", role: .destructive) {
                             removeKey()
                         }
@@ -228,6 +231,7 @@ private struct AISettingsTabView: View {
         .onAppear {
             syncFields()
         }
+        .task { await settings.refreshSavedKeys() }
         .onChange(of: settings.selectedProvider) { _, _ in
             syncFields()
             statusMessage = nil
@@ -240,21 +244,28 @@ private struct AISettingsTabView: View {
     }
 
     private func saveKey() {
-        do {
-            try settings.saveAPIKey(apiKeyInput, for: settings.selectedProvider)
-            apiKeyInput = ""
-            showStatus("Saved \(settings.selectedProvider.displayName) API key to Keychain.", isError: false)
-        } catch {
-            showStatus("Keychain error: \(error.localizedDescription)", isError: true)
+        let provider = settings.selectedProvider
+        let key = apiKeyInput
+        Task {
+            do {
+                try await settings.saveAPIKey(key, for: provider)
+                if apiKeyInput == key { apiKeyInput = "" }
+                showStatus("Saved \(provider.displayName) API key to Keychain.", isError: false)
+            } catch {
+                showStatus(error.localizedDescription, isError: true)
+            }
         }
     }
 
     private func removeKey() {
-        do {
-            try settings.deleteAPIKey(for: settings.selectedProvider)
-            showStatus("Removed \(settings.selectedProvider.displayName) API key.", isError: false)
-        } catch {
-            showStatus("Keychain error: \(error.localizedDescription)", isError: true)
+        let provider = settings.selectedProvider
+        Task {
+            do {
+                try await settings.deleteAPIKey(for: provider)
+                showStatus("Removed \(provider.displayName) API key.", isError: false)
+            } catch {
+                showStatus(error.localizedDescription, isError: true)
+            }
         }
     }
 
@@ -276,13 +287,13 @@ private struct InMyLifeSettingsTabView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Label(
-                        store.isConnected ? "Connected" : "Not connected",
-                        systemImage: store.isConnected
+                        store.isConnected == nil ? "Checking…" : store.isConnected == true ? "Connected" : "Not connected",
+                        systemImage: store.isConnected == true
                             ? "checkmark.shield.fill"
                             : "circle.dashed"
                     )
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(store.isConnected ? Color.green : Color.secondary)
+                    .foregroundStyle(store.isConnected == true ? Color.green : Color.secondary)
                 }
 
                 HStack(spacing: 8) {
@@ -310,13 +321,13 @@ private struct InMyLifeSettingsTabView: View {
                         store.cancelConnect()
                     }
                 } else {
-                    Button(store.isConnected ? "Reconnect In My Life" : "Connect In My Life") {
+                    Button(store.isConnected == true ? "Reconnect In My Life" : "Connect In My Life") {
                         store.startConnect()
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(store.baseURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                    if store.isConnected {
+                    if store.isConnected == true {
                         Button("Disconnect", role: .destructive) {
                             store.disconnect()
                         }
@@ -324,7 +335,7 @@ private struct InMyLifeSettingsTabView: View {
                 }
             }
 
-            if let host = store.connectedEndpointHost, store.isConnected {
+            if let host = store.connectedEndpointHost, store.isConnected == true {
                 Text("Connected host: \(host)")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)

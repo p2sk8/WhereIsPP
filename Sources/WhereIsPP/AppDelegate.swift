@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import SwiftUI
+import WhereIsPPCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var hostingController: NSHostingController<LauncherView>!
     private var keyMonitor: Any?
     private var focusTrigger: Int = 0
+    private var hidForKeychainQuestion = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
@@ -79,6 +81,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func setupCallbacks() {
+        // macOS is about to ask about the keychain. The launcher floats above other windows and takes
+        // the keyboard, so it steps aside and comes back after the answer.
+        SecretVault.app.willAsk = { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            self.hidForKeychainQuestion = true
+            self.hidePanel()
+        }
+        SecretVault.app.didAsk = { [weak self] in
+            guard let self, self.hidForKeychainQuestion else { return }
+            self.hidForKeychainQuestion = false
+            if !self.panel.isVisible { self.showPanel(keepSession: true) }
+        }
         viewModel.onRequestHide = { [weak self] in
             self?.hidePanel()
         }
@@ -147,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.aiSettings.selectedProvider.displayName ?? "Gemini"
             },
             inMyLifeConnectedProvider: { [weak self] in
-                self?.inMyLifeStore.isConnected ?? false
+                self?.inMyLifeStore.isConnected == true
             }
         )
     }
@@ -162,8 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func showPanel() {
-        viewModel.prepareForDisplay()
+    func showPanel(keepSession: Bool = false) {
+        viewModel.prepareForDisplay(keepSession: keepSession)
         focusTrigger += 1
         hostingController.rootView = LauncherView(viewModel: viewModel, focusTrigger: focusTrigger)
 
