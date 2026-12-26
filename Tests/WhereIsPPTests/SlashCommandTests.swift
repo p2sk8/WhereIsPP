@@ -56,6 +56,14 @@ struct SlashCommandTests {
         #expect(AppTheme.matching("glass") == [.nativeGlass])
     }
 
+    @Test("MascotPose exposes all 9 poses with unique IDs and names")
+    func mascotPoseCatalogComplete() {
+        let all = MascotPose.allCases
+        #expect(all.count == 9)
+        #expect(Set(all.map(\.id)).count == all.count)
+        #expect(all.allSatisfy { !$0.displayName.isEmpty })
+    }
+
     @Test("MascotPose randomNext avoids repeating the previous pose")
     func mascotPoseAvoidsImmediateRepeat() {
         for pose in MascotPose.allCases {

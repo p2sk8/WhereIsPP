@@ -5,6 +5,11 @@ public enum MascotPose: String, CaseIterable, Identifiable, Codable, Sendable {
     case keyboardGremlin
     case sideClinger
     case peekingEdge
+    case magnifyingScout
+    case sleepyNap
+    case coolShades
+    case thumbsUp
+    case icedCoffee
 
     public var id: String { rawValue }
 
@@ -14,6 +19,11 @@ public enum MascotPose: String, CaseIterable, Identifiable, Codable, Sendable {
         case .keyboardGremlin: return "Keyboard Gremlin"
         case .sideClinger: return "Side Clinger"
         case .peekingEdge: return "Peeking Edge"
+        case .magnifyingScout: return "Magnifying Scout"
+        case .sleepyNap: return "Sleepy Nap"
+        case .coolShades: return "Cool Shades"
+        case .thumbsUp: return "Thumbs Up"
+        case .icedCoffee: return "Iced Coffee"
         }
     }
 

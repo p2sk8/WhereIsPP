@@ -169,6 +169,17 @@ struct LauncherView: View {
             .frame(maxWidth: .infinity, alignment: .topTrailing)
             .padding(.top, LauncherPanel.topMascotInset + 6)
             .padding(.trailing, 8)
+
+        case .magnifyingScout, .sleepyNap, .coolShades, .thumbsUp, .icedCoffee:
+            MascotView(
+                pose: effectivePose,
+                isStreamingAI: viewModel.isStreamingAI,
+                isVisible: viewModel.isPanelVisible
+            )
+            .frame(width: 128, height: 84)
+            .frame(maxWidth: .infinity, alignment: .topTrailing)
+            .padding(.top, 5)
+            .padding(.trailing, LauncherPanel.sideInset + 20)
         }
     }
 
