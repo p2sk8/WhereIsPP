@@ -2,33 +2,27 @@ import AppKit
 import SwiftUI
 import WhereIsPPCore
 
-/// Icons in a row, with the windows of the picked app below.
+/// App icons in one or more rows, with the windows of the picked app below.
 struct SwitcherView: View {
-    static let cardSize = CGSize(width: 600, height: 300)
-    static let topInset: CGFloat = 76
-    static let sideInset: CGFloat = 30
-    static var panelSize: CGSize {
-        CGSize(width: cardSize.width + sideInset * 2, height: cardSize.height + topInset + 34)
-    }
-
     let switcher: AppSwitcher
 
+    private var layout: SwitcherLayout { switcher.layout }
     private var palette: ThemePalette { switcher.themeStore.palette }
 
     var body: some View {
         ZStack(alignment: .top) {
             card
-                .padding(.top, Self.topInset)
-                .padding(.horizontal, Self.sideInset)
+                .padding(.top, SwitcherLayout.topInset)
+                .padding(.horizontal, SwitcherLayout.sideInset)
             if switcher.themeStore.showMascot {
                 MascotView(pose: .keyboardGremlin, isStreamingAI: false, isVisible: switcher.isPanelVisible)
                     .frame(width: 132, height: 80)
                     .frame(maxWidth: .infinity, alignment: .topTrailing)
                     .padding(.top, 6)
-                    .padding(.trailing, Self.sideInset + 14)
+                    .padding(.trailing, SwitcherLayout.sideInset + 14)
             }
         }
-        .frame(width: Self.panelSize.width, height: Self.panelSize.height, alignment: .top)
+        .frame(width: layout.panelSize.width, height: layout.panelSize.height, alignment: .top)
         .preferredColorScheme(palette.colorScheme)
     }
 
@@ -43,7 +37,7 @@ struct SwitcherView: View {
                 footer(session)
             }
         }
-        .frame(width: Self.cardSize.width, height: Self.cardSize.height, alignment: .top)
+        .frame(width: layout.cardSize.width, height: layout.cardSize.height, alignment: .top)
         .background(
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
@@ -66,29 +60,38 @@ struct SwitcherView: View {
     // MARK: - Apps
 
     private func appStrip(_ session: SwitcherSession) -> some View {
-        strip(scrollTo: session.selected.id, height: 78) {
-            ForEach(session.apps) { app in
-                appIcon(app, isSelected: app.id == session.selected.id)
-                    .id(app.id)
-                    .onTapGesture { switcher.choose(app: app.id) }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(app.isHidden ? "\(app.name), hidden" : app.name)
-                    .accessibilityAddTraits(app.id == session.selected.id ? [.isButton, .isSelected] : .isButton)
+        let rows = stride(from: 0, to: session.apps.count, by: layout.columns).map {
+            Array(session.apps[$0..<min($0 + layout.columns, session.apps.count)])
+        }
+        return VStack(spacing: SwitcherLayout.spacing) {
+            ForEach(rows, id: \.first?.id) { row in
+                HStack(spacing: SwitcherLayout.spacing) {
+                    ForEach(row) { app in
+                        appIcon(app, isSelected: app.id == session.selected.id)
+                            .onTapGesture { switcher.choose(app: app.id) }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(app.isHidden ? "\(app.name), hidden" : app.name)
+                            .accessibilityAddTraits(app.id == session.selected.id ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: layout.appStripHeight)
     }
 
     private func appIcon(_ app: SwitcherApp, isSelected: Bool) -> some View {
-        icon(app.id, size: 44)
+        let badge = max(14, (layout.cellSize * 0.32).rounded())
+        return icon(app.id, size: layout.iconSize)
             .opacity(app.isHidden || app.isQuitting ? 0.5 : 1)
-            .frame(width: 56, height: 56)
-            .background(highlight(isSelected, radius: 13))
+            .frame(width: layout.cellSize, height: layout.cellSize)
+            .background(highlight(isSelected, radius: (layout.cellSize * 0.23).rounded()))
             .overlay(alignment: .bottomTrailing) {
                 if app.isHidden {
                     Image(systemName: "eye.slash.fill")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: badge / 2, weight: .semibold))
                         .foregroundStyle(.black)
-                        .frame(width: 18, height: 18)
+                        .frame(width: badge, height: badge)
                         .background(.white, in: Circle())
                 }
             }
@@ -113,7 +116,7 @@ struct SwitcherView: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: 40)
+        .frame(height: SwitcherLayout.nameHeight)
     }
 
     private func note(_ app: SwitcherApp) -> String? {
@@ -134,7 +137,7 @@ struct SwitcherView: View {
             if titles.isEmpty {
                 message("No open windows")
             } else {
-                strip(scrollTo: session.highlightedWindow, height: 146, id: app.id) {
+                strip(scrollTo: session.highlightedWindow, height: SwitcherLayout.windowStripHeight, id: app.id) {
                     ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                         windowTile(title, app: app, isSelected: index == session.highlightedWindow)
                             .id(index)
@@ -146,7 +149,7 @@ struct SwitcherView: View {
                 }
             }
         } else {
-            Color.clear.frame(height: 146)
+            Color.clear.frame(height: SwitcherLayout.windowStripHeight)
         }
     }
 
@@ -187,7 +190,7 @@ struct SwitcherView: View {
             .font(.system(size: 13, design: palette.fontDesign))
             .foregroundStyle(palette.secondaryText)
             .frame(maxWidth: .infinity)
-            .frame(height: 146)
+            .frame(height: SwitcherLayout.windowStripHeight)
     }
 
     // MARK: - Footer
@@ -226,9 +229,9 @@ struct SwitcherView: View {
     ) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) { content() }
-                    .padding(.horizontal, 14)
-                    .frame(minWidth: Self.cardSize.width)
+                HStack(spacing: SwitcherLayout.spacing) { content() }
+                    .padding(.horizontal, SwitcherLayout.sidePadding)
+                    .frame(minWidth: layout.cardSize.width)
             }
             .onAppear { proxy.scrollTo(target, anchor: .center) }
             .onChange(of: target) { _, new in proxy.scrollTo(new, anchor: .center) }

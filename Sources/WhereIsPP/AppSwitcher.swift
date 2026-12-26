@@ -10,6 +10,7 @@ import WhereIsPPCore
 final class AppSwitcher {
     private static let enabledKey = "com.personal.whereispp.switcherEnabled.v1"
     private static let showsFinderKey = "com.personal.whereispp.switcherShowsFinder.v1"
+    private static let iconSizeKey = "com.personal.whereispp.switcherIconSize.v1"
     /// A quick tap is over before this, so it switches without showing the panel.
     private static let showDelay: TimeInterval = 0.12
 
@@ -28,6 +29,19 @@ final class AppSwitcher {
         didSet { UserDefaults.standard.set(showsFinder, forKey: Self.showsFinderKey) }
     }
 
+    var iconSize: SwitcherIconSize {
+        didSet {
+            guard iconSize != oldValue else { return }
+            UserDefaults.standard.set(iconSize.rawValue, forKey: Self.iconSizeKey)
+            icons = [:]
+            prepareIcons()
+        }
+    }
+
+    /// Set each time the switcher opens, for the screen with the mouse.
+    private(set) var layout = SwitcherLayout(appCount: 1, size: .standard, available: CGSize(width: 1440, height: 900))
+
+    @ObservationIgnored private var screen: NSScreen?
     @ObservationIgnored let themeStore: ThemeStore
     @ObservationIgnored private let appWindows = AppWindows()
     @ObservationIgnored private var tap: SwitcherEventTap?
@@ -44,6 +58,7 @@ final class AppSwitcher {
         self.themeStore = themeStore
         isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
         showsFinder = UserDefaults.standard.bool(forKey: Self.showsFinderKey)
+        iconSize = UserDefaults.standard.string(forKey: Self.iconSizeKey).flatMap(SwitcherIconSize.init) ?? .standard
     }
 
     func start() {
@@ -92,6 +107,7 @@ final class AppSwitcher {
             tap = SwitcherEventTap { [weak self] in self?.handle($0) }
             if tap == nil { next = .failed }
             if panel == nil { panel = SwitcherPanel(switcher: self) }
+            prepareIcons()
         } else if next != .on {
             cancel()
             tap?.stop()
@@ -131,9 +147,14 @@ final class AppSwitcher {
         for pid in useOrder.ids where !running.contains(pid) { useOrder.remove(pid) }
         appWindows.forget(keeping: running)
         icons = icons.filter { running.contains($0.key) }
+        prepareIcons()
         guard let session else { return }
         for app in session.apps where !running.contains(app.id) {
             if self.session?.remove(id: app.id) == false { return cancel() }
+        }
+        if self.session?.apps.count != session.apps.count {
+            updateLayout()
+            if isPanelVisible { placePanel() }
         }
         loadSelectedWindows()
     }
@@ -170,6 +191,9 @@ final class AppSwitcher {
             tap?.endSession()
             return
         }
+        let mouse = NSEvent.mouseLocation
+        screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        updateLayout()
         loadSelectedWindows()
 
         let work = DispatchWorkItem { [weak self] in
@@ -196,14 +220,56 @@ final class AppSwitcher {
     private func showPanel() {
         guard session != nil, let panel else { return }
         isPanelVisible = true
-        panel.showOnActiveScreen()
+        placePanel()
+        panel.orderFrontRegardless()
+    }
+
+    private func updateLayout() {
+        guard let session, let screen else { return }
+        layout = SwitcherLayout(appCount: session.apps.count, size: iconSize, available: screen.visibleFrame.size)
+    }
+
+    private func placePanel() {
+        guard let screen else { return }
+        panel?.setFrame(layout.frame(screen: screen.frame, visible: screen.visibleFrame), display: true)
     }
 
     func icon(for pid: pid_t) -> NSImage {
         if let icon = icons[pid] { return icon }
-        let icon = NSRunningApplication(processIdentifier: pid)?.icon ?? NSWorkspace.shared.icon(for: .applicationBundle)
+        let source = NSRunningApplication(processIdentifier: pid)?.icon ?? NSWorkspace.shared.icon(for: .applicationBundle)
+        let icon = Self.sharpIcon(source, points: iconSize.points)
         icons[pid] = icon
         return icon
+    }
+
+    /// Draws the icon once in the size it is shown. Without this, a big icon can be a stretched 32 point one.
+    static func sharpIcon(_ source: NSImage, points: CGFloat) -> NSImage {
+        let pixels = Int(points * (NSScreen.screens.map(\.backingScaleFactor).max() ?? 2))
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return source }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        source.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+        let size = NSSize(width: points, height: points)
+        bitmap.size = size
+        let icon = NSImage(size: size)
+        icon.addRepresentation(bitmap)
+        return icon
+    }
+
+    /// Draws missing icons ahead of time, one per turn, so opening the switcher does not wait for them.
+    private func prepareIcons() {
+        guard tap != nil, let app = NSWorkspace.shared.runningApplications.first(where: {
+            $0.activationPolicy == .regular && !$0.isTerminated && icons[$0.processIdentifier] == nil
+        }) else { return }
+        _ = icon(for: app.processIdentifier)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.prepareIcons() }
+        }
     }
 
     // MARK: - Actions

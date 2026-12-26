@@ -6,9 +6,8 @@ import WhereIsPPCore
 @MainActor
 final class SwitcherPanel: NSPanel {
     init(switcher: AppSwitcher) {
-        let size = SwitcherView.panelSize
         super.init(
-            contentRect: NSRect(origin: .zero, size: size),
+            contentRect: NSRect(origin: .zero, size: switcher.layout.panelSize),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
@@ -29,15 +28,6 @@ final class SwitcherPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-
-    func showOnActiveScreen() {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
-        let size = SwitcherView.panelSize
-        let origin = NSPoint(x: (screen.frame.midX - size.width / 2).rounded(), y: (screen.frame.midY - size.height / 2).rounded())
-        setFrame(NSRect(origin: origin, size: size), display: true)
-        orderFrontRegardless()
-    }
 }
 
 /// The panel is never the key window, so the first click must count.
