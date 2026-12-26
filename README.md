@@ -16,7 +16,8 @@ A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + A
 - **AI Usage** — `/usage` shows how much of your Claude and Antigravity limits you have used, with reset times, and the footer shows each one's 5-hour usage next to its app icon. It reads the local files saved by [Punpun Me Token](https://github.com/p2sk8/punpun-me-token), which must be running to keep them current.
 - **Clipboard History** — `/clip` lists the text, links, and images you copied, newest first, and is searchable by typing. It is off until you turn it on, keeps 100 items for up to 7 days in a folder only your account can read, and skips copies marked as secret or made in password apps.
 - **Recent Screenshots** — `/shots` shows your newest screenshots as small pictures. Click one to copy the image, or press `⌘⏎` to show it in Finder.
-- **Native macOS UX** — Translucent glass floating panel adapting to Light & Dark mode, global `⌘Space` hotkey (no Accessibility permission required), menu bar icon, and `SMAppService` Launch at Login.
+- **App Switcher** — An optional `⌘Tab` that shows your open apps, last used first, with the windows of the picked app below. It is off until you turn it on in **App Switcher** in the menu bar menu, and needs the Accessibility permission. It shows window titles, never pictures of windows. It stays off while BetterCmdTab or AltTab runs, and the macOS switcher returns when WhereIsPP quits.
+- **Native macOS UX** — Translucent glass floating panel adapting to Light & Dark mode, global `⌘Space` hotkey (this one needs no Accessibility permission), menu bar icon, and `SMAppService` Launch at Login.
 
 ## Requirements
 
@@ -37,6 +38,35 @@ swift test
 ```
 
 > **Tip:** To use `⌘Space`, disable Spotlight's shortcut in **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**, or switch to `⌥Space` / `⌃Space` from the menu bar icon.
+
+### Signing on your own Mac (optional)
+
+Without a certificate, the app is signed ad hoc, and macOS sees every build as a new app. You may then have to give the Accessibility permission again after each build. One self-signed certificate avoids that:
+
+```bash
+./scripts/make-signing-certificate.sh
+```
+
+It makes a certificate named `WhereIsPP Local Signing` in your login keychain, for code signing only. The private key never leaves the keychain, and no trust settings change. `bundle.sh` uses it when it is there. The first time, macOS asks for your Mac password: choose **Always Allow**. It does not stop macOS asking about saved keys and logins after a new build, and it does not make the app trusted on other Macs.
+
+- **Remove it:** `security delete-identity -c "WhereIsPP Local Signing" ~/Library/Keychains/login.keychain-db`
+- **Make it again:** remove it, then run the script again. The Accessibility permission must then be given once more.
+- **Sign ad hoc anyway:** `ADHOC_SIGN=1 ./scripts/bundle.sh`
+
+## App Switcher keys
+
+Hold `⌘` and press:
+
+| Key | Action |
+| --- | --- |
+| `Tab` / `⇧Tab` or `→` / `←` | Next or previous app |
+| `↓` / `↑` | Choose a window of the picked app |
+| `H` | Hide or show the app |
+| `Q` | Quit the app |
+| `⏎`, a click, or letting go of `⌘` | Switch |
+| `Esc` | Cancel |
+
+A quick `⌘Tab` goes to the last app without showing the panel. In password fields macOS hides the keys, so its own switcher opens there. macOS lists only the windows on the Space you are looking at, so a full screen window can be missing until you have visited it once.
 
 ## Slash Commands & Shortcuts
 

@@ -225,8 +225,20 @@ icns.append(body)
 try icns.write(to: URL(fileURLWithPath: outputPath))
 SWIFT
 
-echo "==> Ad-hoc codesigning..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+# Signs with the certificate from make-signing-certificate.sh when this Mac has it, so macOS keeps
+# treating new builds as the same app. Without it, or with ADHOC_SIGN=1, signs ad hoc.
+SIGN_IDENTITY="-"
+if [[ "${ADHOC_SIGN:-0}" != "1" ]]; then
+    SIGN_IDENTITY="$(security find-identity -p codesigning "$HOME/Library/Keychains/login.keychain-db" \
+        | awk '/"WhereIsPP Local Signing"/ { print $2; exit }')"
+    SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+fi
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+    echo "==> Codesigning ad hoc..."
+else
+    echo "==> Codesigning with your local certificate..."
+fi
+codesign --force --deep --timestamp=none --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
 echo "==> Verifying bundle..."
 codesign --verify --deep --strict "$APP_BUNDLE"

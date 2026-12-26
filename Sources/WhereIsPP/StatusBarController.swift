@@ -9,6 +9,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let onOpenLauncher: () -> Void
     private let onOpenAISettings: () -> Void
     private let onOpenInMyLifeSettings: () -> Void
+    private let onOpenSwitcherSettings: () -> Void
     private let onSelectTheme: (AppTheme) -> Void
     private let onSelectResetTimeout: (SessionResetTimeout) -> Void
     private let onToggleMascot: () -> Void
@@ -22,11 +23,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let appCountProvider: () -> Int
     private let aiProviderNameProvider: () -> String
     private let inMyLifeConnectedProvider: () -> Bool
+    private let switcherStatusProvider: () -> SwitcherStatus
 
     init(
         onOpenLauncher: @escaping () -> Void,
         onOpenAISettings: @escaping () -> Void,
         onOpenInMyLifeSettings: @escaping () -> Void,
+        onOpenSwitcherSettings: @escaping () -> Void,
         onSelectTheme: @escaping (AppTheme) -> Void,
         onSelectResetTimeout: @escaping (SessionResetTimeout) -> Void,
         onToggleMascot: @escaping () -> Void,
@@ -39,11 +42,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         mascotEnabledProvider: @escaping () -> Bool,
         appCountProvider: @escaping () -> Int,
         aiProviderNameProvider: @escaping () -> String,
-        inMyLifeConnectedProvider: @escaping () -> Bool
+        inMyLifeConnectedProvider: @escaping () -> Bool,
+        switcherStatusProvider: @escaping () -> SwitcherStatus
     ) {
         self.onOpenLauncher = onOpenLauncher
         self.onOpenAISettings = onOpenAISettings
         self.onOpenInMyLifeSettings = onOpenInMyLifeSettings
+        self.onOpenSwitcherSettings = onOpenSwitcherSettings
         self.onSelectTheme = onSelectTheme
         self.onSelectResetTimeout = onSelectResetTimeout
         self.onToggleMascot = onToggleMascot
@@ -57,6 +62,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         self.appCountProvider = appCountProvider
         self.aiProviderNameProvider = aiProviderNameProvider
         self.inMyLifeConnectedProvider = inMyLifeConnectedProvider
+        self.switcherStatusProvider = switcherStatusProvider
 
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -115,6 +121,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         )
         inMyLifeItem.target = self
         menu.addItem(inMyLifeItem)
+
+        // App switcher
+        let switcherItem = NSMenuItem(
+            title: "App Switcher (\(switcherStatusProvider().menuText))…",
+            action: #selector(handleOpenSwitcherSettings),
+            keyEquivalent: ""
+        )
+        switcherItem.target = self
+        menu.addItem(switcherItem)
 
         // Theme submenu
         let activeTheme = themeProvider()
@@ -221,6 +236,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleOpenInMyLifeSettings() {
         onOpenInMyLifeSettings()
+    }
+
+    @objc private func handleOpenSwitcherSettings() {
+        onOpenSwitcherSettings()
     }
 
     @objc private func handleThemeChoice(_ sender: NSMenuItem) {

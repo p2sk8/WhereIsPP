@@ -1507,7 +1507,7 @@ struct LauncherView: View {
     }
 }
 
-private struct BlueprintGridView: View {
+struct BlueprintGridView: View {
     var body: some View {
         Canvas { context, size in
             let step: CGFloat = 18

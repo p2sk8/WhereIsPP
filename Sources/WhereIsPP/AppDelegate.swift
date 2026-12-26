@@ -15,8 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     )
     private lazy var aiSettingsWindowController = AISettingsWindowController(
         settings: aiSettings,
-        inMyLifeStore: inMyLifeStore
+        inMyLifeStore: inMyLifeStore,
+        switcher: switcher
     )
+    private lazy var switcher = AppSwitcher(themeStore: themeStore)
     private var panel: LauncherPanel!
     private var hotKeyManager: GlobalHotKeyManager!
     private var statusBarController: StatusBarController!
@@ -33,10 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupStatusBar()
         installLocalKeyMonitor()
         viewModel.clipboard.start()
+        switcher.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager?.invalidate()
+        switcher.stop()
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
@@ -121,6 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onOpenInMyLifeSettings: { [weak self] in
                 self?.aiSettingsWindowController.show(tab: .inMyLife)
             },
+            onOpenSwitcherSettings: { [weak self] in
+                self?.aiSettingsWindowController.show(tab: .switcher)
+            },
             onSelectTheme: { [weak self] theme in
                 self?.themeStore.selectedTheme = theme
             },
@@ -162,6 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             },
             inMyLifeConnectedProvider: { [weak self] in
                 self?.inMyLifeStore.isConnected == true
+            },
+            switcherStatusProvider: { [weak self] in
+                self?.switcher.status ?? .off
             }
         )
     }

@@ -5,12 +5,14 @@ import WhereIsPPCore
 enum SettingsTab: String, CaseIterable, Identifiable {
     case ai
     case inMyLife
+    case switcher
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .ai: return "AI"
         case .inMyLife: return "In My Life"
+        case .switcher: return "App Switcher"
         }
     }
 }
@@ -20,11 +22,13 @@ final class AISettingsWindowController {
     private var window: NSWindow?
     private let settings: AISettings
     private let inMyLifeStore: InMyLifeStore
+    private let switcher: AppSwitcher
     private var selectedTab: SettingsTab = .ai
 
-    init(settings: AISettings, inMyLifeStore: InMyLifeStore) {
+    init(settings: AISettings, inMyLifeStore: InMyLifeStore, switcher: AppSwitcher) {
         self.settings = settings
         self.inMyLifeStore = inMyLifeStore
+        self.switcher = switcher
     }
 
     func show(tab: SettingsTab = .ai) {
@@ -59,6 +63,7 @@ final class AISettingsWindowController {
         SettingsWindowView(
             settings: settings,
             inMyLifeStore: inMyLifeStore,
+            switcher: switcher,
             initialTab: initialTab
         ) { [weak self] in
             self?.inMyLifeStore.cancelConnect()
@@ -70,6 +75,7 @@ final class AISettingsWindowController {
 private struct SettingsWindowView: View {
     @Bindable var settings: AISettings
     @Bindable var inMyLifeStore: InMyLifeStore
+    let switcher: AppSwitcher
     let onDone: () -> Void
 
     @State private var activeTab: SettingsTab
@@ -77,13 +83,23 @@ private struct SettingsWindowView: View {
     init(
         settings: AISettings,
         inMyLifeStore: InMyLifeStore,
+        switcher: AppSwitcher,
         initialTab: SettingsTab,
         onDone: @escaping () -> Void
     ) {
         self.settings = settings
         self.inMyLifeStore = inMyLifeStore
+        self.switcher = switcher
         self.onDone = onDone
         self._activeTab = State(initialValue: initialTab)
+    }
+
+    private var footerHint: LocalizedStringKey {
+        switch activeTab {
+        case .ai: return "Use `/ai <prompt>` or `/chat` in WhereIsPP."
+        case .inMyLife: return "Use `/vocab [word]`, `/learn <word>`, or `⌘L` on Dictionary."
+        case .switcher: return "Hold `⌘` and press `Tab`. Let go to switch."
+        }
     }
 
     var body: some View {
@@ -96,18 +112,16 @@ private struct SettingsWindowView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            if activeTab == .ai {
-                AISettingsTabView(settings: settings)
-            } else {
-                InMyLifeSettingsTabView(store: inMyLifeStore)
+            switch activeTab {
+            case .ai: AISettingsTabView(settings: settings)
+            case .inMyLife: InMyLifeSettingsTabView(store: inMyLifeStore)
+            case .switcher: SwitcherSettingsTabView(switcher: switcher)
             }
 
             Spacer(minLength: 0)
 
             HStack {
-                Text(activeTab == .ai
-                     ? "Use `/ai <prompt>` or `/chat` in WhereIsPP."
-                     : "Use `/vocab [word]`, `/learn <word>`, or `⌘L` on Dictionary.")
+                Text(footerHint)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -347,6 +361,65 @@ private struct InMyLifeSettingsTabView: View {
                     .foregroundStyle(store.isErrorStatus ? Color.red : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+private struct SwitcherSettingsTabView: View {
+    @Bindable var switcher: AppSwitcher
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle("Use WhereIsPP for ⌘Tab", isOn: $switcher.isEnabled)
+                .toggleStyle(.switch)
+
+            Label(switcher.status.settingsText, systemImage: switcher.status.symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(switcher.status == .on ? Color.green : switcher.status == .off ? Color.secondary : Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if switcher.status == .needsPermission {
+                Button("Allow in System Settings…") {
+                    switcher.askForPermission()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            Text("Shows your open apps and the windows of the one you pick. It reads window titles, never pictures of your windows, and keeps nothing. If WhereIsPP quits, the macOS switcher comes back.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { switcher.updateStatus() }
+    }
+}
+
+extension SwitcherStatus {
+    var menuText: String {
+        switch self {
+        case .off: return "Off"
+        case .on: return "On"
+        case .needsPermission: return "Needs Permission"
+        case .otherSwitcher(let name): return "Paused for \(name)"
+        case .failed: return "Not Working"
+        }
+    }
+
+    var settingsText: String {
+        switch self {
+        case .off: return "Off. ⌘Tab opens the macOS switcher."
+        case .on: return "On"
+        case .needsPermission: return "Needs the Accessibility permission to see ⌘Tab."
+        case .otherSwitcher(let name): return "\(name) is running and also uses ⌘Tab. Quit it, and this one starts by itself."
+        case .failed: return "macOS did not let WhereIsPP listen for ⌘Tab. Quit and reopen WhereIsPP."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .off: return "circle"
+        case .on: return "checkmark.circle.fill"
+        default: return "exclamationmark.triangle.fill"
         }
     }
 }
