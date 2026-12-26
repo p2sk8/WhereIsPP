@@ -101,6 +101,28 @@ struct SwitcherSessionTests {
         #expect(SwitcherSession(apps: [], frontID: 1, delta: 1) == nil)
     }
 
+    @Test("Finder is left out unless turned on, and other apps always stay")
+    func finderIsOptional() {
+        #expect(!SwitcherApp.isListed(bundleID: "com.apple.finder", showsFinder: false))
+        #expect(SwitcherApp.isListed(bundleID: "com.apple.finder", showsFinder: true))
+        #expect(SwitcherApp.isListed(bundleID: "com.apple.Safari", showsFinder: false))
+        #expect(SwitcherApp.isListed(bundleID: nil, showsFinder: false))
+    }
+
+    @Test("From Finder, a quick tap goes to the last used other app", arguments: [
+        (false, Int32(20)), (true, Int32(20))
+    ])
+    func quickTapFromFinder(showsFinder: Bool, expected: Int32) throws {
+        let bundleIDs: [Int32: String] = [10: "com.apple.finder", 20: "com.apple.Safari", 30: "com.apple.Notes"]
+        var order = AppUseOrder([20, 30])
+        order.touch(10)
+        let listed = order.sorted([30, 20, 10])
+            .filter { SwitcherApp.isListed(bundleID: bundleIDs[$0], showsFinder: showsFinder) }
+            .map { SwitcherApp(id: $0, name: "App") }
+        #expect(listed.contains { $0.id == 10 } == showsFinder)
+        #expect(try #require(SwitcherSession(apps: listed, frontID: 10, delta: 1)).selected.id == expected)
+    }
+
     @Test("Moves in a circle, and changing app forgets the chosen window")
     func moving() throws {
         var session = try #require(SwitcherSession(apps: apps, frontID: 1, delta: 1))

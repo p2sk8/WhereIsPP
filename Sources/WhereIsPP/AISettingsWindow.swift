@@ -385,6 +385,9 @@ private struct SwitcherSettingsTabView: View {
                 .buttonStyle(.borderedProminent)
             }
 
+            Toggle("Show Finder", isOn: $switcher.showsFinder)
+                .toggleStyle(.switch)
+
             Text("Shows your open apps and the windows of the one you pick. It reads window titles, never pictures of your windows, and keeps nothing. If WhereIsPP quits, the macOS switcher comes back.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)

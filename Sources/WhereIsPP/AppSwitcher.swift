@@ -9,6 +9,7 @@ import WhereIsPPCore
 @Observable
 final class AppSwitcher {
     private static let enabledKey = "com.personal.whereispp.switcherEnabled.v1"
+    private static let showsFinderKey = "com.personal.whereispp.switcherShowsFinder.v1"
     /// A quick tap is over before this, so it switches without showing the panel.
     private static let showDelay: TimeInterval = 0.12
 
@@ -21,6 +22,10 @@ final class AppSwitcher {
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
             updateStatus()
         }
+    }
+
+    var showsFinder: Bool {
+        didSet { UserDefaults.standard.set(showsFinder, forKey: Self.showsFinderKey) }
     }
 
     @ObservationIgnored let themeStore: ThemeStore
@@ -38,6 +43,7 @@ final class AppSwitcher {
     init(themeStore: ThemeStore) {
         self.themeStore = themeStore
         isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        showsFinder = UserDefaults.standard.bool(forKey: Self.showsFinderKey)
     }
 
     func start() {
@@ -151,7 +157,10 @@ final class AppSwitcher {
     private func begin(_ delta: Int) {
         close()
         let running = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+            .filter {
+                $0.activationPolicy == .regular && !$0.isTerminated
+                    && SwitcherApp.isListed(bundleID: $0.bundleIdentifier, showsFinder: showsFinder)
+            }
         let byID = Dictionary(running.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
         let apps = useOrder.sorted(running.map(\.processIdentifier)).compactMap { byID[$0] }.map {
             SwitcherApp(id: $0.processIdentifier, name: $0.localizedName ?? "App", isHidden: $0.isHidden)
@@ -245,7 +254,7 @@ final class AppSwitcher {
     func quitSelected() {
         guard let selected = session?.selected, !selected.isQuitting,
               let app = NSRunningApplication(processIdentifier: selected.id),
-              app.bundleIdentifier != "com.apple.finder" else { return }
+              app.bundleIdentifier != SwitcherApp.finderBundleID else { return }
         if app.terminate() { session?.setQuitting(for: selected.id) }
     }
 

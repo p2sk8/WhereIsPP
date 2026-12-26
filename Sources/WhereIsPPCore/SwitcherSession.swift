@@ -14,6 +14,13 @@ public struct SwitcherApp: Equatable, Identifiable, Sendable {
         self.isHidden = isHidden
         self.windowTitles = windowTitles
     }
+
+    public static let finderBundleID = "com.apple.finder"
+
+    /// Finder is always running, so it is left out unless the user wants it.
+    public static func isListed(bundleID: String?, showsFinder: Bool) -> Bool {
+        showsFinder || bundleID != finderBundleID
+    }
 }
 
 /// What is listed and picked while the switcher is open.
