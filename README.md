@@ -2,6 +2,8 @@
 
 A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + AppKit) as a minimal personal replacement for Raycast.
 
+![WhereIsPP macOS launcher in the P2SK8 Cobalt theme on its first page showing Most Used apps, Recent items, the most recent screenshot with thumbnail, and the iced coffee mascot sticker at the top left](docs/screenshots/first-page.png)
+
 ![WhereIsPP macOS launcher in the P2SK8 Cobalt theme showing the inline calculator evaluating 15% of 240 to 36](docs/screenshots/p2sk8-cobalt.png)
 
 ## Features
@@ -15,7 +17,7 @@ A lightweight, zero-dependency native macOS launcher built in Swift (SwiftUI + A
 - **In My Life Vocabulary (MCP)** — Connect to your [in-my-life](https://github.com/p2sk8/in-my-life) `/mcp` server via OAuth 2.1 + PKCE (tokens stored in Keychain): use `/vocab [word]` for English/Thai meanings, status, progress, and due counts, `/learn <word>` (or `⌘L` on any offline Dictionary result) to add words to Learning.
 - **AI Usage** — `/usage` shows how much of your Claude and Antigravity limits you have used, with reset times, and the footer shows each one's 5-hour usage next to its app icon. It reads the local files saved by [Punpun Me Token](https://github.com/p2sk8/punpun-me-token), which must be running to keep them current.
 - **Clipboard History** — `/clip` lists the text, links, and images you copied, newest first, and is searchable by typing. It is off until you turn it on, keeps 100 items for up to 7 days in a folder only your account can read, and skips copies marked as secret or made in password apps.
-- **Recent Screenshots** — `/shots` shows your newest screenshots as small pictures. Click one to copy the image, or press `⌘⏎` to show it in Finder.
+- **Recent Screenshots** — The newest screenshot also appears on the first page (empty search) below Most Used and Recent, and `/shots` lists your newest screenshots as small pictures. Press `⏎` or click to copy the image, or press `⌘⏎` to show it in Finder.
 - **App Switcher** — An optional `⌘Tab` that shows your open apps, last used first, with the windows of the picked app below. Finder is left out unless you turn on **Show Finder**. **Icon size** has four choices, from Small to Extra Large. It is off until you turn it on in **App Switcher** in the menu bar menu, and needs the Accessibility permission. It shows window titles, never pictures of windows. It stays off while BetterCmdTab or AltTab runs, and the macOS switcher returns when WhereIsPP quits.
 - **Native macOS UX** — Translucent glass floating panel adapting to Light & Dark mode, global `⌘Space` hotkey (this one needs no Accessibility permission), menu bar icon, and `SMAppService` Launch at Login.
 
