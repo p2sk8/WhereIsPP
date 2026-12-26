@@ -106,81 +106,109 @@ struct LauncherView: View {
     }
 
     var body: some View {
+        let placement = viewModel.effectiveMascotPlacement
+
         ZStack(alignment: .top) {
-            // Launcher card centered horizontally with top & side headroom for the animated mini character
+            // Launcher card centered horizontally with transparent headroom for the animated mini character
             launcherCard
+                .overlay(alignment: mascotAlignment(for: placement.position)) {
+                    if viewModel.themeStore.showMascot {
+                        mascotSticker(for: placement)
+                    }
+                }
                 .padding(.top, LauncherPanel.topMascotInset)
                 .padding(.horizontal, LauncherPanel.sideInset)
-                .padding(.bottom, LauncherPanel.bottomShadowInset)
-
-            if viewModel.themeStore.showMascot {
-                mascotOverlay
-            }
+                .padding(.bottom, viewModel.bottomInset)
         }
         .frame(width: LauncherPanel.panelWidth, alignment: .top)
         .background(Color.clear)
         .preferredColorScheme(palette.colorScheme)
     }
 
-    @ViewBuilder
-    private var mascotOverlay: some View {
-        let effectivePose: MascotPose = viewModel.isStreamingAI ? .keyboardGremlin : viewModel.currentMascotPose
-        switch effectivePose {
-        case .skateboardCruiser:
-            MascotView(
-                pose: .skateboardCruiser,
-                isStreamingAI: viewModel.isStreamingAI,
-                isVisible: viewModel.isPanelVisible
-            )
-            .frame(width: 132, height: 86)
-            .frame(maxWidth: .infinity, alignment: .topTrailing)
-            .padding(.top, 2)
-            .padding(.trailing, LauncherPanel.sideInset + 22)
-
-        case .keyboardGremlin:
-            MascotView(
-                pose: .keyboardGremlin,
-                isStreamingAI: viewModel.isStreamingAI,
-                isVisible: viewModel.isPanelVisible
-            )
-            .frame(width: 132, height: 80)
-            .frame(maxWidth: .infinity, alignment: .topTrailing)
-            .padding(.top, 6)
-            .padding(.trailing, LauncherPanel.sideInset + 20)
-
-        case .peekingEdge:
-            MascotView(
-                pose: .peekingEdge,
-                isStreamingAI: viewModel.isStreamingAI,
-                isVisible: viewModel.isPanelVisible
-            )
-            .frame(width: 122, height: 82)
-            .frame(maxWidth: .infinity, alignment: .topTrailing)
-            .padding(.top, 6)
-            .padding(.trailing, LauncherPanel.sideInset + 22)
-
-        case .sideClinger:
-            MascotView(
-                pose: .sideClinger,
-                isStreamingAI: viewModel.isStreamingAI,
-                isVisible: viewModel.isPanelVisible
-            )
-            .frame(width: 60, height: 96)
-            .frame(maxWidth: .infinity, alignment: .topTrailing)
-            .padding(.top, LauncherPanel.topMascotInset + 6)
-            .padding(.trailing, 8)
-
-        case .magnifyingScout, .sleepyNap, .coolShades, .thumbsUp, .icedCoffee:
-            MascotView(
-                pose: effectivePose,
-                isStreamingAI: viewModel.isStreamingAI,
-                isVisible: viewModel.isPanelVisible
-            )
-            .frame(width: 128, height: 84)
-            .frame(maxWidth: .infinity, alignment: .topTrailing)
-            .padding(.top, 5)
-            .padding(.trailing, LauncherPanel.sideInset + 20)
+    private func mascotAlignment(for position: MascotPosition) -> Alignment {
+        switch position {
+        case .topLeft: return .topLeading
+        case .topCenter: return .top
+        case .topRight: return .topTrailing
+        case .leftSide: return .topLeading
+        case .rightSide: return .topTrailing
+        case .bottomLeft: return .bottomLeading
+        case .bottomCenter: return .bottom
+        case .bottomRight: return .bottomTrailing
         }
+    }
+
+    private func mascotBaseSize(for pose: MascotPose) -> CGSize {
+        switch pose {
+        case .skateboardCruiser: return CGSize(width: 132, height: 86)
+        case .keyboardGremlin: return CGSize(width: 132, height: 80)
+        case .peekingEdge: return CGSize(width: 122, height: 82)
+        case .sideClinger: return CGSize(width: 60, height: 96)
+        case .magnifyingScout, .sleepyNap, .coolShades, .thumbsUp, .icedCoffee:
+            return CGSize(width: 128, height: 84)
+        }
+    }
+
+    private func mascotOffset(for placement: MascotPlacement, renderedSize: CGSize) -> CGSize {
+        let horizontalCornerInset: CGFloat = 24
+        let edgeOverlap: CGFloat = {
+            switch placement.pose {
+            case .sideClinger:
+                return 12
+            case .skateboardCruiser:
+                return 4
+            case .peekingEdge:
+                switch placement.position.edge {
+                case .bottom: return 2
+                case .left, .right: return 3
+                case .top: return 5
+                }
+            default:
+                return 6
+            }
+        }()
+
+        switch placement.position {
+        case .topLeft:
+            return CGSize(width: horizontalCornerInset, height: -(renderedSize.height - edgeOverlap))
+        case .topCenter:
+            return CGSize(width: 0, height: -(renderedSize.height - edgeOverlap))
+        case .topRight:
+            return CGSize(width: -horizontalCornerInset, height: -(renderedSize.height - edgeOverlap))
+        case .leftSide:
+            let topDrop: CGFloat = placement.pose == .sideClinger ? 6 : 12
+            return CGSize(width: -(renderedSize.width - edgeOverlap), height: topDrop)
+        case .rightSide:
+            let topDrop: CGFloat = placement.pose == .sideClinger ? 6 : 12
+            return CGSize(width: renderedSize.width - edgeOverlap, height: topDrop)
+        case .bottomLeft:
+            return CGSize(width: horizontalCornerInset, height: renderedSize.height - edgeOverlap)
+        case .bottomCenter:
+            return CGSize(width: 0, height: renderedSize.height - edgeOverlap)
+        case .bottomRight:
+            return CGSize(width: -horizontalCornerInset, height: renderedSize.height - edgeOverlap)
+        }
+    }
+
+    @ViewBuilder
+    private func mascotSticker(for placement: MascotPlacement) -> some View {
+        let base = mascotBaseSize(for: placement.pose)
+        let rotation = placement.rotationDegrees
+        let swapped = abs(rotation) == 90
+        let renderedSize = swapped ? CGSize(width: base.height, height: base.width) : base
+        let offset = mascotOffset(for: placement, renderedSize: renderedSize)
+
+        MascotView(
+            pose: placement.pose,
+            mirrored: placement.isMirrored,
+            isStreamingAI: viewModel.isStreamingAI,
+            isVisible: viewModel.isPanelVisible
+        )
+        .frame(width: base.width, height: base.height)
+        .rotationEffect(.degrees(rotation))
+        .frame(width: renderedSize.width, height: renderedSize.height)
+        .offset(x: offset.width, y: offset.height)
+        .allowsHitTesting(false)
     }
 
     private var launcherCard: some View {
@@ -393,6 +421,10 @@ struct LauncherView: View {
             if index == 0 { return true }
             if case .file = viewModel.results[index - 1] { return false }
             return true
+        case .screenshot:
+            if index == 0 { return true }
+            if case .screenshot = viewModel.results[index - 1] { return false }
+            return true
         case .dictionary:
             if index == 0 { return true }
             if case .dictionary = viewModel.results[index - 1] { return false }
@@ -403,6 +435,7 @@ struct LauncherView: View {
     private func sectionHeader(for item: SearchResult, at index: Int) -> some View {
         let title: String = {
             if viewModel.isShowingRecentApps {
+                if case .screenshot = item { return "Recent screenshot" }
                 return index < viewModel.mostUsedCount ? "Most used" : "Recent"
             }
             switch item {
@@ -414,6 +447,7 @@ struct LauncherView: View {
             case .app: return "Applications"
             case .setting: return "System Settings"
             case .file: return "Files & Folders"
+            case .screenshot: return "Recent screenshot"
             case .dictionary: return "Dictionary"
             }
         }()
@@ -446,6 +480,8 @@ struct LauncherView: View {
             settingRow(pane, index: index, isSelected: isSelected)
         case .file(let item, _):
             fileRow(item, index: index, isSelected: isSelected)
+        case .screenshot(let shot):
+            screenshotRow(shot, index: index, isSelected: isSelected)
         case .dictionary(let entry):
             dictionaryRow(entry, isSelected: isSelected)
         }
@@ -817,6 +853,53 @@ struct LauncherView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(selectionBackground(isSelected: isSelected))
+    }
+
+    private func screenshotRow(_ shot: ScreenshotItem, index: Int, isSelected: Bool) -> some View {
+        HStack(spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(palette.pillBackground)
+                Image(systemName: "camera.viewfinder")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.tertiaryText)
+                ThumbnailView(url: shot.url, contentMode: .fill)
+            }
+            .frame(width: 44, height: 28)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(palette.borderColor, lineWidth: 0.75)
+            )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shot.url.lastPathComponent)
+                    .font(.system(size: 14, weight: .medium, design: palette.fontDesign))
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(ClipModeView.time(shot.takenAt))
+                    .font(.system(size: 11.5, design: palette.fontDesign))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if index < 9 {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(isSelected ? palette.accent : palette.tertiaryText)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(selectionBackground(isSelected: isSelected))
+        .contextMenu {
+            Button("Copy") { viewModel.copyScreenshot(shot) }
+            Button("Show in Finder") { viewModel.showInFinder(shot) }
+        }
     }
 
     private func dictionaryRow(_ entry: DictionaryEntry, isSelected: Bool) -> some View {
@@ -1477,6 +1560,10 @@ struct LauncherView: View {
                 case .file:
                     keyHint("⏎", "Open")
                     keyHint("⌘⏎", "Reveal")
+                    keyHint("Esc", "Close")
+                case .screenshot:
+                    keyHint("⏎", "Copy")
+                    keyHint("⌘⏎", "Show in Finder")
                     keyHint("Esc", "Close")
                 case .dictionary:
                     keyHint("⏎", "Expand")

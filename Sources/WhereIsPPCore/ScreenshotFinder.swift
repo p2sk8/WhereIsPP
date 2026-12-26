@@ -5,6 +5,11 @@ public struct ScreenshotItem: Identifiable, Hashable, Sendable {
     public let url: URL
     public let takenAt: Date
     public var id: String { url.path }
+
+    public init(url: URL, takenAt: Date) {
+        self.url = url
+        self.takenAt = takenAt
+    }
 }
 
 /// Finds the newest screenshots in the folder where macOS saves them. It only reads.
@@ -56,6 +61,13 @@ public struct ScreenshotFinder: Sendable {
         // Newest first, and stop reading marks as soon as there are enough.
         let newest = images.sorted { $0.takenAt > $1.takenAt }.lazy.filter { Self.isScreenshot($0.url) }.prefix(limit)
         return .found(Array(newest))
+    }
+
+    /// Returns only the newest screenshot, stopping as soon as one is found.
+    public func findLatest() -> ScreenshotItem? {
+        let single = limit == 1 ? self : ScreenshotFinder(folder: folder, limit: 1)
+        guard case .found(let items) = single.find() else { return nil }
+        return items.first
     }
 
     /// macOS marks its screenshots with this attribute in every language.

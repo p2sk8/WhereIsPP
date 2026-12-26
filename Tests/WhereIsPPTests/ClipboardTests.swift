@@ -384,6 +384,21 @@ struct ScreenshotFinderTests {
         }
     }
 
+    @Test("findLatest returns only the newest screenshot, or nil when unavailable")
+    func findLatest() throws {
+        try withFolder { folder in
+            #expect(ScreenshotFinder(folder: folder).findLatest() == nil)
+            try addFile("older.png", in: folder, age: 300, marked: true)
+            try addFile("newest.png", in: folder, age: 30, marked: true)
+            try addFile("not-a-shot.png", in: folder, age: 5, marked: false)
+            let latest = ScreenshotFinder(folder: folder).findLatest()
+            #expect(latest?.url.lastPathComponent == "newest.png")
+
+            let missing = folder.appendingPathComponent("missing")
+            #expect(ScreenshotFinder(folder: missing).findLatest() == nil)
+        }
+    }
+
     @Test("Uses the macOS folder setting, or the Desktop")
     func folderSetting() {
         let home = URL(fileURLWithPath: "/Users/tester", isDirectory: true)

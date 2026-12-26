@@ -72,6 +72,7 @@ public enum SearchResult: Identifiable, Hashable, Sendable {
     case app(AppItem, score: Int)
     case setting(SettingsPaneItem, score: Int)
     case file(FileItem, score: Int)
+    case screenshot(ScreenshotItem)
     case dictionary(DictionaryEntry)
 
     public var id: String {
@@ -92,6 +93,8 @@ public enum SearchResult: Identifiable, Hashable, Sendable {
             return "setting:\(pane.id)"
         case .file(let item, _):
             return "file:\(item.id)"
+        case .screenshot(let item):
+            return "screenshot:\(item.id)"
         case .dictionary(let entry):
             return entry.id
         }

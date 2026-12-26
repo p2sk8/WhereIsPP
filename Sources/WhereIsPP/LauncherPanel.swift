@@ -1,12 +1,15 @@
 import AppKit
+import WhereIsPPCore
 
 @MainActor
 final class LauncherPanel: NSPanel {
     static let cardWidth: CGFloat = 640
-    static let sideInset: CGFloat = 56
-    static let topMascotInset: CGFloat = 76
+    static let sideInset: CGFloat = 86
+    static let topMascotInset: CGFloat = 80
     static let bottomShadowInset: CGFloat = 24
+    static let bottomMascotInset: CGFloat = 82
     static let panelWidth: CGFloat = cardWidth + sideInset * 2
+    static let maxPanelHeight: CGFloat = 700
 
     init(contentRect: NSRect) {
         super.init(
@@ -31,13 +34,34 @@ final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    func positionOnActiveScreen(height: CGFloat) {
+    private func activeScreen() -> NSScreen? {
         let mouseLocation = NSEvent.mouseLocation
-        let activeScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
+        return NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
             ?? NSScreen.main
             ?? NSScreen.screens.first
+    }
 
-        guard let screen = activeScreen else { return }
+    /// Computes how much room exists on the active screen around the launcher card for placing a sticker.
+    func availableMascotSpace(cardHeight: CGFloat) -> MascotSpace {
+        guard let screen = activeScreen() else { return .standard }
+        let visible = screen.visibleFrame
+        let cardTopY = visible.maxY - (visible.height * 0.20)
+        let topRoom = max(0, (visible.maxY - 6) - cardTopY)
+        let cardBottomY = cardTopY - cardHeight
+        let bottomRoom = max(0, cardBottomY - (visible.minY + 12))
+        let sideRoom = max(0, (visible.width - Self.cardWidth) / 2.0)
+        return MascotSpace(
+            top: Double(topRoom),
+            bottom: Double(bottomRoom),
+            left: Double(sideRoom),
+            right: Double(sideRoom),
+            cardWidth: Double(Self.cardWidth),
+            cardHeight: Double(cardHeight)
+        )
+    }
+
+    func positionOnActiveScreen(height: CGFloat) {
+        guard let screen = activeScreen() else { return }
 
         let visible = screen.visibleFrame
         let x = visible.midX - (Self.panelWidth / 2.0)
@@ -50,7 +74,7 @@ final class LauncherPanel: NSPanel {
     }
 
     func updateHeightAnchoredTop(_ targetHeight: CGFloat) {
-        let clamped = max(140, min(targetHeight, 620)).rounded()
+        let clamped = max(140, min(targetHeight, Self.maxPanelHeight)).rounded()
         guard abs(frame.height - clamped) > 0.5 else { return }
 
         let topY = frame.maxY

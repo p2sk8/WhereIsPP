@@ -51,10 +51,25 @@ final class LauncherViewModel {
     var clipClearArmed = false
     /// nil while the folder is being read.
     var screenshots: ScreenshotFinder.Result?
+    /// Newest screenshot shown on the empty-search home page (loaded in the background).
+    var latestScreenshot: ScreenshotItem?
 
     // Mascot state
-    var currentMascotPose: MascotPose = MascotPose.randomNext(excluding: nil)
+    var currentMascotPlacement: MascotPlacement = MascotPlacement.randomNext(excluding: nil)
+    var currentMascotSpace: MascotSpace = .standard
     var isPanelVisible: Bool = false
+
+    var currentMascotPose: MascotPose {
+        currentMascotPlacement.pose
+    }
+
+    var effectiveMascotPlacement: MascotPlacement {
+        MascotPlacement.effectivePlacement(
+            for: currentMascotPlacement,
+            isStreamingAI: isStreamingAI,
+            in: currentMascotSpace
+        )
+    }
 
     let aiSettings: AISettings
     let themeStore: ThemeStore
@@ -62,6 +77,7 @@ final class LauncherViewModel {
     let clipboard: ClipboardMonitor
     @ObservationIgnored let screenshotFinder: () -> ScreenshotFinder
     @ObservationIgnored var screenshotTask: Task<Void, Never>?
+    @ObservationIgnored var latestScreenshotTask: Task<Void, Never>?
 
     @ObservationIgnored var onRequestHide: (() -> Void)?
     @ObservationIgnored var onPreferredHeightChange: ((CGFloat) -> Void)?
@@ -142,12 +158,18 @@ final class LauncherViewModel {
         }
     }
 
-    func prepareForDisplay(now: Date = Date(), keepSession: Bool = false) {
+    func prepareForDisplay(
+        now: Date = Date(),
+        keepSession: Bool = false,
+        mascotSpace: MascotSpace = .standard
+    ) {
         toastMessage = nil
-        currentMascotPose = MascotPose.randomNext(excluding: currentMascotPose)
+        currentMascotSpace = mascotSpace
+        currentMascotPlacement = MascotPlacement.randomNext(excluding: currentMascotPlacement, in: mascotSpace)
         isPanelVisible = true
         agentUsage = agentUsageReader.load()
         reindexShallowFiles()
+        refreshLatestScreenshot()
         clipboard.checkNow()
 
         let shouldReset = !keepSession && SessionResetPolicy.shouldReset(
@@ -200,11 +222,16 @@ final class LauncherViewModel {
         AgentUsageReader.summary(agentUsage)
     }
 
-    /// How many of the first rows on the empty search page belong to "Most used"; the rest are "Recent".
+    /// How many of the first rows on the empty search page belong to "Most used", "Recent", and "Recent screenshot".
     private(set) var mostUsedCount = 0
+    private(set) var recentCount = 0
+    private(set) var hasHomeScreenshot = false
 
     func isHomeSectionStart(_ index: Int) -> Bool {
-        index == 0 || index == mostUsedCount
+        if index == 0 { return true }
+        if mostUsedCount > 0 && recentCount > 0 && index == mostUsedCount { return true }
+        if hasHomeScreenshot && index == mostUsedCount + recentCount { return true }
+        return false
     }
 
     var isShowingRecentApps: Bool {
@@ -224,8 +251,11 @@ final class LauncherViewModel {
             return searchBarHeight + 340 + 34
         }
         guard !results.isEmpty else {
-            // Leave comfortable room for Side Clinger pose even on empty query
-            return themeStore.showMascot && currentMascotPose == .sideClinger ? 104 : searchBarHeight
+            // Leave comfortable room for side-clinging poses even on an empty query
+            if themeStore.showMascot && effectiveMascotPlacement.position.isSide {
+                return effectiveMascotPlacement.pose == .peekingEdge ? 136 : 104
+            }
+            return searchBarHeight
         }
 
         var contentHeight: CGFloat = 12
@@ -251,6 +281,7 @@ final class LauncherViewModel {
                 case .setting: contentHeight += 46
                 case .file: contentHeight += 44
                 case .recentSearch: contentHeight += 44
+                case .screenshot: contentHeight += 44
                 default: contentHeight += 44
                 }
                 continue
@@ -302,6 +333,8 @@ final class LauncherViewModel {
                     contentHeight += 24
                 }
                 contentHeight += 44
+            case .screenshot:
+                contentHeight += 68
             case .dictionary:
                 if !hasDict {
                     hasDict = true
@@ -319,8 +352,15 @@ final class LauncherViewModel {
         return min(500, searchBarHeight + contentHeight + footerHeight)
     }
 
+    var bottomInset: CGFloat {
+        if themeStore.showMascot && effectiveMascotPlacement.position.isBottom {
+            return LauncherPanel.bottomMascotInset
+        }
+        return LauncherPanel.bottomShadowInset
+    }
+
     var preferredHeight: CGFloat {
-        LauncherPanel.topMascotInset + preferredCardHeight + LauncherPanel.bottomShadowInset
+        LauncherPanel.topMascotInset + preferredCardHeight + bottomInset
     }
 
     // MARK: - Search
@@ -346,12 +386,15 @@ final class LauncherViewModel {
                 apps: apps,
                 files: shallowFiles,
                 usage: usage,
-                recentSearches: recentSearches
+                recentSearches: recentSearches,
+                latestScreenshot: latestScreenshot
             )
             let queryChanged = resultsQuery != currentQuery
             resultsQuery = currentQuery
             mostUsedCount = home.mostUsed.count
-            showResults(home.mostUsed + home.recent, queryChanged: queryChanged)
+            recentCount = home.recent.count
+            hasHomeScreenshot = home.screenshot != nil
+            showResults(home.all, queryChanged: queryChanged)
             return
         }
         let instant = searchEngine.instantResults(
@@ -597,6 +640,13 @@ final class LauncherViewModel {
                 usage = usageStore.recordLaunch(for: item.path)
                 NSWorkspace.shared.open(item.url)
                 onRequestHide?()
+            }
+
+        case .screenshot(let shot):
+            if alternate {
+                showInFinder(shot)
+            } else {
+                copyScreenshot(shot, dismiss: true)
             }
 
         case .dictionary(let entry):
@@ -1049,6 +1099,8 @@ final class LauncherViewModel {
             copyToClipboard(pane.urlString, label: "Copied settings URL")
         case .file(let item, _):
             copyToClipboard(item.path, label: "Copied path")
+        case .screenshot(let shot):
+            copyScreenshot(shot, dismiss: false)
         }
     }
 

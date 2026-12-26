@@ -187,7 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showPanel(keepSession: Bool = false) {
-        viewModel.prepareForDisplay(keepSession: keepSession)
+        let estimatedCardHeight = max(viewModel.preferredCardHeight, 476)
+        let mascotSpace = panel.availableMascotSpace(cardHeight: estimatedCardHeight)
+        viewModel.prepareForDisplay(keepSession: keepSession, mascotSpace: mascotSpace)
         focusTrigger += 1
         hostingController.rootView = LauncherView(viewModel: viewModel, focusTrigger: focusTrigger)
 

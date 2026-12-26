@@ -1,5 +1,24 @@
 import Foundation
 
+public struct HomeSections: Equatable, Sendable {
+    public let mostUsed: [SearchResult]
+    public let recent: [SearchResult]
+    public let screenshot: SearchResult?
+
+    public init(mostUsed: [SearchResult], recent: [SearchResult], screenshot: SearchResult? = nil) {
+        self.mostUsed = mostUsed
+        self.recent = recent
+        self.screenshot = screenshot
+    }
+
+    public var all: [SearchResult] {
+        if let screenshot {
+            return mostUsed + recent + [screenshot]
+        }
+        return mostUsed + recent
+    }
+}
+
 public struct SearchEngine: Sendable {
     public let maxAppResults: Int
     public let maxSettingsResults: Int
@@ -30,13 +49,21 @@ public struct SearchEngine: Sendable {
         agentUsage: [AgentUsageLimit] = [],
         files: [FileItem] = [],
         recentSearches: [RecentSearchItem] = [],
+        latestScreenshot: ScreenshotItem? = nil,
         now: Date = Date()
     ) -> [SearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if trimmed.isEmpty {
-            let home = homeSections(apps: apps, files: files, usage: usage, recentSearches: recentSearches, now: now)
-            return home.mostUsed + home.recent
+            let home = homeSections(
+                apps: apps,
+                files: files,
+                usage: usage,
+                recentSearches: recentSearches,
+                latestScreenshot: latestScreenshot,
+                now: now
+            )
+            return home.all
         }
 
         if let commandActions = SlashCommandParser.parse(query) {
@@ -200,14 +227,18 @@ public struct SearchEngine: Sendable {
         return actions.map { .command($0) }
     }
 
-    /// Rows for an empty search: items opened at least twice, most used first, then other recent activity, newest first.
+    /// Rows for an empty search: items opened at least twice, most used first, then other recent activity,
+    /// newest first, plus the latest screenshot if available.
+    /// When a screenshot is shown, 2 slots are reserved from the recent budget (for the section header and row)
+    /// so the home page stays within the existing window height without scrolling.
     public func homeSections(
         apps: [AppItem],
         files: [FileItem],
         usage: [String: AppUsageRecord],
         recentSearches: [RecentSearchItem],
+        latestScreenshot: ScreenshotItem? = nil,
         now: Date = Date()
-    ) -> (mostUsed: [SearchResult], recent: [SearchResult]) {
+    ) -> HomeSections {
         var opened: [(result: SearchResult, record: AppUsageRecord)] = []
 
         for app in apps {
@@ -253,14 +284,26 @@ public struct SearchEngine: Sendable {
             .prefix(maxMostUsed)
             .map(\.result)
 
+        let screenshotPath = latestScreenshot?.url.standardizedFileURL.path
         let shownIDs = Set(mostUsed.map(\.id))
         var dated = opened
-            .filter { !shownIDs.contains($0.result.id) }
+            .filter { item in
+                guard !shownIDs.contains(item.result.id) else { return false }
+                if let screenshotPath, case .file(let f, _) = item.result, f.path == screenshotPath {
+                    return false
+                }
+                return true
+            }
             .map { ($0.result, $0.record.lastLaunched) }
         dated += recentSearches.map { (.recentSearch($0), $0.timestamp) }
         dated.sort { $0.1 > $1.1 }
 
-        return (mostUsed, dated.prefix(max(0, maxRecentApps - mostUsed.count)).map(\.0))
+        let reservedForScreenshot = latestScreenshot == nil ? 0 : 2
+        let recentLimit = max(0, maxRecentApps - mostUsed.count - reservedForScreenshot)
+        let recent = Array(dated.prefix(recentLimit).map(\.0))
+        let screenshotResult = latestScreenshot.map { SearchResult.screenshot($0) }
+
+        return HomeSections(mostUsed: mostUsed, recent: recent, screenshot: screenshotResult)
     }
 
     private func matchApps(

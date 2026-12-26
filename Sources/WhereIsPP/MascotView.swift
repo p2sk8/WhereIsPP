@@ -5,8 +5,21 @@ struct MascotView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let pose: MascotPose
+    let mirrored: Bool
     let isStreamingAI: Bool
     let isVisible: Bool
+
+    init(
+        pose: MascotPose,
+        mirrored: Bool = false,
+        isStreamingAI: Bool,
+        isVisible: Bool
+    ) {
+        self.pose = pose
+        self.mirrored = mirrored
+        self.isStreamingAI = isStreamingAI
+        self.isVisible = isVisible
+    }
 
     private var activePose: MascotPose {
         isStreamingAI ? .keyboardGremlin : pose
@@ -16,6 +29,10 @@ struct MascotView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isVisible || reduceMotion)) { timeline in
             let t = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
+                if mirrored && !activePose.hasNonMirrorableText {
+                    context.translateBy(x: size.width, y: 0)
+                    context.scaleBy(x: -1, y: 1)
+                }
                 switch activePose {
                 case .skateboardCruiser:
                     drawSkateboardCruiser(in: &context, size: size, t: t)
@@ -28,7 +45,7 @@ struct MascotView: View {
                 case .magnifyingScout:
                     drawMagnifyingScout(in: &context, size: size, t: t)
                 case .sleepyNap:
-                    drawSleepyNap(in: &context, size: size, t: t)
+                    drawSleepyNap(in: &context, size: size, t: t, mirrored: mirrored)
                 case .coolShades:
                     drawCoolShades(in: &context, size: size, t: t)
                 case .thumbsUp:
@@ -488,11 +505,15 @@ struct MascotView: View {
 
     // MARK: - Pose 6: Sleepy Nap
 
-    private func drawSleepyNap(in ctx: inout GraphicsContext, size: CGSize, t: Double) {
+    private func drawSleepyNap(in ctx: inout GraphicsContext, size: CGSize, t: Double, mirrored: Bool) {
         let breathY = CGFloat(sin(t * 1.5)) * 1.5
         let headTilt = Angle.degrees(-7.0 + sin(t * 1.5) * 1.5)
 
         ctx.drawLayer { layer in
+            if mirrored {
+                layer.translateBy(x: size.width, y: 0)
+                layer.scaleBy(x: -1, y: 1)
+            }
             layer.translateBy(x: 4, y: 6)
 
             let outlineStyle = StrokeStyle(lineWidth: 6.0, lineCap: .round, lineJoin: .round)
@@ -535,11 +556,19 @@ struct MascotView: View {
                 layer.fill(hand, with: .color(stickerWhite))
                 layer.stroke(hand, with: .color(inkBlue), lineWidth: 1.6)
             }
+        }
 
-            // Floating Zzz (white-haloed inkBlue so crisp on both light and dark backgrounds)
-            drawRisingZ(in: &layer, origin: CGPoint(x: 82, y: 35), size: 7.5, t: t, phaseOffset: 0.0)
-            drawRisingZ(in: &layer, origin: CGPoint(x: 92, y: 26), size: 9.0, t: t, phaseOffset: 0.33)
-            drawRisingZ(in: &layer, origin: CGPoint(x: 103, y: 19), size: 10.5, t: t, phaseOffset: 0.66)
+        // Floating Zzz drawn outside the mirrored layer so the Z letters are always upright and readable
+        ctx.drawLayer { zLayer in
+            let driftDirection: CGFloat = mirrored ? -1.0 : 1.0
+            let zOrigin = { (x: CGFloat, y: CGFloat) -> CGPoint in
+                let rawX = x + 4
+                let finalX = mirrored ? (size.width - rawX) : rawX
+                return CGPoint(x: finalX, y: y + 6)
+            }
+            drawRisingZ(in: &zLayer, origin: zOrigin(82, 35), size: 7.5, t: t, phaseOffset: 0.0, driftDirection: driftDirection)
+            drawRisingZ(in: &zLayer, origin: zOrigin(92, 26), size: 9.0, t: t, phaseOffset: 0.33, driftDirection: driftDirection)
+            drawRisingZ(in: &zLayer, origin: zOrigin(103, 19), size: 10.5, t: t, phaseOffset: 0.66, driftDirection: driftDirection)
         }
     }
 
@@ -1108,11 +1137,12 @@ struct MascotView: View {
         origin: CGPoint,
         size: CGFloat,
         t: Double,
-        phaseOffset: Double
+        phaseOffset: Double,
+        driftDirection: CGFloat = 1.0
     ) {
         let p = (t * 0.45 + phaseOffset).truncatingRemainder(dividingBy: 1.0)
         let alpha = t == 0.0 ? 0.85 : (p < 0.25 ? (p / 0.25) : (1.0 - (p - 0.25) / 0.75))
-        let dx = t == 0.0 ? 0.0 : CGFloat(p) * 5.0
+        let dx = t == 0.0 ? 0.0 : CGFloat(p) * 5.0 * driftDirection
         let dy = t == 0.0 ? 0.0 : -CGFloat(p) * 11.0
         let x = origin.x + dx
         let y = origin.y + dy

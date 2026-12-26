@@ -89,6 +89,27 @@ extension LauncherViewModel {
             let result = await Task.detached(priority: .userInitiated) { finder.find() }.value
             guard !Task.isCancelled else { return }
             self?.screenshots = result
+            if case .found(let items) = result {
+                self?.latestScreenshot = items.first
+            }
+        }
+    }
+
+    /// Loads only the newest screenshot in the background for the empty-search home page.
+    func refreshLatestScreenshot() {
+        latestScreenshotTask?.cancel()
+        let finder = screenshotFinder()
+        latestScreenshotTask = Task { [weak self] in
+            let latest = await Task.detached(priority: .utility) { finder.findLatest() }.value
+            guard !Task.isCancelled, let self else { return }
+            if self.latestScreenshot != latest {
+                self.latestScreenshot = latest
+                if !self.isInAIMode && !self.isInVocabMode && !self.isInClipMode
+                    && self.expandedDictionary == nil
+                    && self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.restartSearch()
+                }
+            }
         }
     }
 

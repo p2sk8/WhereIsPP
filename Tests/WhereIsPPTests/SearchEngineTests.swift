@@ -162,6 +162,62 @@ struct SearchEngineTests {
 
         #expect(home.mostUsed.map(\.id) == ["app:\(sampleApps[0].id)", "app:\(sampleApps[1].id)"])
         #expect(home.recent.map(\.id) == ["app:\(sampleApps[2].id)"])
+        #expect(home.screenshot == nil)
+    }
+
+    @Test("Empty query includes latest screenshot while preserving most used and bounding height")
+    func homeSectionsWithLatestScreenshot() {
+        let now = Date()
+        let extraApps = (0..<10).map { i in
+            AppItem(name: "App \(i)", path: "/Applications/App\(i).app")
+        }
+        var usage: [String: AppUsageRecord] = [:]
+        for i in 0..<4 {
+            usage[extraApps[i].path] = AppUsageRecord(launchCount: 10 - i, lastLaunched: now.addingTimeInterval(Double(-i * 60)))
+        }
+        for i in 4..<10 {
+            usage[extraApps[i].path] = AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(Double(-i * 60)))
+        }
+        let shot = ScreenshotItem(url: URL(fileURLWithPath: "/Users/tester/Desktop/Screenshot 2026-12-26 at 10.00.00.png"), takenAt: now)
+
+        let engine = SearchEngine()
+        let withoutShot = engine.homeSections(apps: extraApps, files: [], usage: usage, recentSearches: [], latestScreenshot: nil, now: now)
+        #expect(withoutShot.mostUsed.count == 4)
+        #expect(withoutShot.recent.count == 4)
+        #expect(withoutShot.screenshot == nil)
+        #expect(withoutShot.all.count == 8)
+
+        let withShot = engine.homeSections(apps: extraApps, files: [], usage: usage, recentSearches: [], latestScreenshot: shot, now: now)
+        #expect(withShot.mostUsed.count == 4)
+        #expect(withShot.recent.count == 2)
+        #expect(withShot.screenshot == .screenshot(shot))
+        #expect(withShot.all.count == 7)
+        #expect(withShot.all.first == withoutShot.mostUsed.first)
+        #expect(withShot.all.last == .screenshot(shot))
+    }
+
+    @Test("Empty query does not duplicate a screenshot that was also opened as a file")
+    func homeSectionsDeduplicatesScreenshotFile() {
+        let now = Date()
+        let shotURL = URL(fileURLWithPath: "/Users/tester/Desktop/Screenshot 2026-12-26 at 10.00.00.png")
+        let shotFile = FileItem(name: shotURL.lastPathComponent, path: shotURL.path, isDirectory: false)
+        let otherFile = FileItem(name: "notes.md", path: "/Users/tester/Desktop/notes.md", isDirectory: false)
+        let usage: [String: AppUsageRecord] = [
+            shotFile.path: AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-10)),
+            otherFile.path: AppUsageRecord(launchCount: 1, lastLaunched: now.addingTimeInterval(-20))
+        ]
+        let shot = ScreenshotItem(url: shotURL, takenAt: now)
+
+        let home = SearchEngine().homeSections(
+            apps: [],
+            files: [shotFile, otherFile],
+            usage: usage,
+            recentSearches: [],
+            latestScreenshot: shot,
+            now: now
+        )
+        #expect(home.recent.map(\.id) == ["file:\(otherFile.id)"])
+        #expect(home.screenshot == .screenshot(shot))
     }
 
     @Test("RecentSearchStore deduplicates case-insensitively and caps list")
